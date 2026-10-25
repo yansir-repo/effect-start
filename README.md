@@ -126,6 +126,20 @@ The trade-offs:
 
 Add Drizzle when the relational query builder or migration generation is worth **one** schema owner: either make Drizzle the schema source and validate at the boundary, or keep Effect Schema and use Drizzle only as a query builder. Do not maintain both schemas independently. For a small CRUD app, the raw-SQL + `SqlSchema` path is smaller and keeps Effect's error/DI model intact.
 
+## Effect SQL D1 vs a hand-written session layer
+
+The two D1 limitations are not equally important:
+
+| Limitation | Hand-written D1 fixes it? | What to do |
+| --- | --- | --- |
+| `@effect/sql-d1` cannot take a `D1DatabaseSession` (so no per-request read-replication bookmark) | **Yes**, but only by moving the whole request's DB access onto one `withSession(...)` client | Use Effect SQL by default. If session reads are a hard requirement, hand-write a session-scoped `Db` (reads *and* writes in the same session, or read-your-writes breaks) |
+| No interactive transactions / streaming / `updateValues` | **No** — D1 itself has none of these | Use a single statement with `RETURNING`, or `D1Client.batch` for atomic multi-statement writes. Both work with Effect SQL |
+| A pure `D1Database` (no session) reads from the primary | — | Fine for same-region/low-traffic apps; it is consistent, just not replica-served |
+
+The important nuance: if a write goes through `D1Client` (the raw `D1Database`) and a read goes through a separate `withSession(...)` client, the session's bookmark does not include that write. Mixing clients is therefore only safe when you do not need read-your-writes. That is why a session-based setup is all-or-nothing per request, and why the board repo in this workspace hand-writes its `Db` for its cross-region reads.
+
+For this boilerplate, all access goes through one `D1Client` per request: no session, primary reads, the simplest consistent default. Revisit only when read-replication latency becomes the measured problem.
+
 ## Notes and known edges
 
 - **`cf` beta engine warning**: `cf@1.0.0-beta.21` declares Node `^24.22`; this machine runs 24.14 and the CLI works. Pin/upgrade `cf` when you move Node.
