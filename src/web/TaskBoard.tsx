@@ -184,15 +184,18 @@ function CreateTaskForm({
   });
 
   const onSubmit = form.handleSubmit((values) => {
+    // Clear the form with the optimistic row, not after the reload.
+    const previous = form.getValues();
     onError(null);
+    form.reset(DEFAULTS);
     return create({ payload: values }).then((exit) => {
       if (Exit.isFailure(exit)) {
         onError(errorText(exit.cause));
+        // The optimistic row is rolled back; give the typed values back.
+        form.reset(previous);
         return;
       }
-      return onReload().then(() => {
-        form.reset(DEFAULTS);
-      });
+      return onReload();
     });
   });
 

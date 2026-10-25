@@ -125,6 +125,11 @@ assert.ok(
   (await page.locator('[data-testid="task-title"]', { hasText: title }).count()) > 0,
   "the new row must render optimistically before the server answers",
 );
+assert.equal(
+  await page.inputValue('[data-testid="title"]'),
+  "",
+  "the form must clear with the optimistic row, not after the reload",
+);
 await page.waitForTimeout(2_500);
 assert.equal(
   await page.locator('[data-testid="task-title"]', { hasText: title }).count(),
