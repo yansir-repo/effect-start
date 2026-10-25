@@ -13,7 +13,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const DB_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+const DB_ID = "8b8dca0b-4c6d-4b47-b4b7-be41ff5da3bb";
 const STATE = ".cloudflare/state";
 const D1_DIR = path.join(STATE, "v3/d1/miniflare-D1DatabaseObject");
 

@@ -1,5 +1,7 @@
 # effect-start
 
+Live demo: <https://effect-start.yansir.workers.dev> (public, no auth, demo data).
+
 A small, verified boilerplate for **TanStack Start (SSR) + Effect** on **Cloudflare Workers**:
 
 - one Worker: Start's SSR entry plus an **Effect RPC** endpoint at `/api/rpc`
@@ -97,17 +99,18 @@ scripts/                   db-local, rpc smoke, Playwright E2E, effect gate
 
 ## Deploy
 
-The D1 id in `cloudflare.config.ts` and `scripts/db-local.mjs` is a placeholder so the repo builds without an account. Create your own database once:
+This checkout is wired to the deployed D1 database `effect-start-db` (`8b8dca0b-4c6d-4b47-b4b7-be41ff5da3bb`, APAC), used by <https://effect-start.yansir.workers.dev>. The id lives in both `cloudflare.config.ts` (`worker.env.DB.id`) and `scripts/db-local.mjs` (`DB_ID`); keep them equal or local dev and `cf dev` point at different SQLite files.
+
+For a fresh account:
 
 ```bash
 cf d1 create effect-start-db
-# put the returned id in cloudflare.config.ts (worker.env.DB.id)
-# and in scripts/db-local.mjs (DB_ID)
-cf d1 migrations apply <database-id>          # remote
-cf deploy                                     # builds, then deploys
+# put the returned id in cloudflare.config.ts and scripts/db-local.mjs
+cf d1 migrations apply <database-id>          # remote; then seed if you want the demo rows
+pnpm deploy:worker                            # builds, then deploys
 ```
 
-`cf deploy` (and `pnpm deploy`) uploads the Worker and its assets. The Worker has no cron and no auth: put Cloudflare Access in front before exposing real data.
+`cf deploy` (or `pnpm deploy:worker`) uploads the Worker and its assets. `pnpm deploy` is **pnpm's built-in** and needs a target directory, so use `pnpm run deploy` or `pnpm deploy:worker`. The Worker has no cron and no auth: put Cloudflare Access in front before exposing real data.
 
 ## Do you need Drizzle (or another ORM)?
 

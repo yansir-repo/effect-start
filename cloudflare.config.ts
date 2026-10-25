@@ -18,7 +18,7 @@ export default defineConfig(() => ({
     env: {
       DB: bindings.d1({
         name: "effect-start-db",
-        id: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        id: "8b8dca0b-4c6d-4b47-b4b7-be41ff5da3bb",
       }),
     },
   },
