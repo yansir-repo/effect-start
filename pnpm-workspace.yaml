@@ -1,0 +1,10 @@
+packages:
+  - .
+
+allowBuilds:
+  workerd: true
+  esbuild: true
+  sharp: true
+
+catalog:
+  effect: 4.0.5

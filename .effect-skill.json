@@ -1,0 +1,49 @@
+{
+  "shape": [
+    "http-server",
+    "rpc",
+    "frontend",
+    "db:d1"
+  ],
+  "executableEdges": [
+    {
+      "path": "src/server/tasks-run.ts",
+      "owner": "SSR preload (TanStack Start server function)",
+      "reason": "TanStack Start's server function handler is a Promise API and must return Promise<Task[]>; `runGetTasks` is the one place the D1 read crosses from Effect into that Promise. The browser uses the Effect RPC contract instead.",
+      "execution": {
+        "lifecycle": "exported-function",
+        "runners": [
+          "Effect.runPromise"
+        ],
+        "function": {
+          "export": "runGetTasks"
+        }
+      }
+    }
+  ],
+  "allowedAdapters": [
+    {
+      "path": "src/routes/api/rpc.ts",
+      "owner": "Effect RPC web handler (Worker HTTP boundary)",
+      "reason": "The route is the platform edge: Effect's HttpRouter produces a web Response and the route reads its body before disposing the runtime, then returns it unchanged. Request/Response are the Worker contract here, not application data handling.",
+      "rules": [
+        "EFF402"
+      ]
+    },
+    {
+      "path": "package.json",
+      "owner": "D1 access",
+      "reason": "D1 is reached through the small Db service (src/server/db.ts), which takes the request's D1 binding and returns typed rows; @effect/sql-d1 is not used because this boilerplate needs the raw binding contract (prepare/bind/all/first/run) and no extra SQL client.",
+      "rules": [
+        "EFF303"
+      ]
+    }
+  ],
+  "hostTooling": [
+    {
+      "path": "scripts/**",
+      "owner": "Operator tooling",
+      "reason": "Host programs: the local D1 helper, the RPC smoke client and the Playwright E2E. They run on the operator's machine (including Effect.runPromise and sqlite3), never in the Worker."
+    }
+  ]
+}

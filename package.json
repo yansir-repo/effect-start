@@ -1,0 +1,53 @@
+{
+  "name": "effect-start",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "deploy": "cf deploy",
+    "cf-typegen": "cf workers types",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check:effect": "node scripts/effect/strict.mjs",
+    "db:migrate": "node scripts/db-local.mjs migrate",
+    "db:seed": "node scripts/db-local.mjs seed",
+    "e2e": "node scripts/e2e.mjs",
+    "postinstall": "node scripts/effect/install-compiler.mjs",
+    "dev:vite": "vite dev",
+    "build:cf": "cf build",
+    "smoke": "node scripts/rpc-smoke.mjs",
+    "verify": "pnpm typecheck && pnpm test && pnpm check:effect && pnpm build && cf deploy --dry-run"
+  },
+  "dependencies": {
+    "@effect/atom-react": "4.0.5",
+    "@hookform/resolvers": "6.0.0",
+    "@tanstack/react-router": "1.170.46",
+    "@tanstack/react-start": "1.169.4",
+    "effect": "4.0.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-hook-form": "7.91.0",
+    "scheduler": "0.28.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.0-beta.v.4",
+    "@cloudflare/workers-types": "^5.20260908.1",
+    "@effect/vitest": "4.0.5",
+    "@types/node": "^24.10.1",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.7",
+    "@vitejs/plugin-react": "6.1.2",
+    "cf": "1.0.0-beta.21",
+    "playwright-core": "^1.55.0",
+    "typescript": "7.0.2",
+    "vite": "8.3.5",
+    "vitest": "5.0.5",
+    "@effect/tsgo": "0.56.0"
+  },
+  "engines": {
+    "node": ">=24.14.0"
+  },
+  "packageManager": "pnpm@12.4.1"
+}

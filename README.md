@@ -1,0 +1,118 @@
+# effect-start
+
+A small, verified boilerplate for **TanStack Start (SSR) + Effect** on **Cloudflare Workers**:
+
+- one Worker: Start's SSR entry plus an **Effect RPC** endpoint at `/api/rpc`
+- **Effect Schema** shared by the RPC contract, the form and the tests
+- **Effect Atom** as the client cache, seeded from SSR and updated explicitly
+- **optimistic updates with rollback** (`Atom.optimistic` + `Atom.optimisticFn`)
+- **React Hook Form** with Effect's `effectTsResolver` (form state is `Encoded`, submit values are `Type`)
+- **D1** for data, **`cf` CLI** for build/deploy, **`effect-scan` strict** as a gate
+
+The domain is deliberately tiny (a task list) so the boundaries are visible; replace `tasks` with your own service, not the wiring.
+
+## Stack
+
+| Layer | Choice |
+| --- | --- |
+| Framework | `@tanstack/react-start` 1.169.4, React 19.3, Vite 8.3 |
+| Runtime | Cloudflare Workers (`@cloudflare/vite-plugin`, `cf` 1.0.0-beta) |
+| Contracts | Effect 4.0.5, Effect RPC (`effect/rpc`), Effect Schema |
+| Client cache | Effect Atom (`effect/reactivity`) + `@effect/atom-react` 4.0.5 |
+| Forms | React Hook Form 7.91 + `@hookform/resolvers` `effectTsResolver` |
+| Data | D1 (one `tasks` table), migrations in `migrations/` |
+| Gate | TypeScript 7 + `@effect/tsgo`, Vitest 5, `effect-scan` strict, Playwright (system Chrome) |
+
+## How the pieces meet
+
+```
+browser ── /api/rpc (Effect RPC, JSON) ──► Worker route ── Effect handlers ── D1
+   │                                            ▲
+   └── SSR page ◄── Start loader ── server fn ──┘  (same service, in-process)
+```
+
+- **SSR preload is a server function, not the RPC route.** A Worker fetching its own URL is a self-subrequest. `src/server/tasks-run.ts` runs the same Effect service in-process; the browser uses the Effect RPC contract for every read/write after hydration.
+- **The cache is explicit.** `src/web/api.ts` defines `tasksState` (a writable, serializable `AsyncResult` atom) and `loadTasks` (an `Api.runtime.fn` that calls `ListTasks` and writes the cache). `useAtomInitialValues` seeds it from the loader data, so mounting does **not** call the RPC. Mutations call `loadTasks()` to invalidate.
+- **Optimistic toggles** wrap `tasksState` with `Atom.optimistic`; `Atom.optimisticFn` applies a reducer, keeps the optimistic value on success and **rolls back** on failure. `seed-locked` is a deterministic server-side failure for the E2E.
+- **Forms** use the RPC input schema (`CreateTaskInput`) directly: RHF holds `Encoded` values (`due` is a string); `effectTsResolver` hands `handleSubmit` the decoded `Type` (`due` is a `Date`), which the RPC client encodes again for the wire.
+- **No output validator in Start.** The RPC success schema is the output contract; server functions are only the SSR preload.
+
+## Run it
+
+```bash
+pnpm install                      # postinstall patches TypeScript with @effect/tsgo
+pnpm db:migrate                   # local D1 in ./.cloudflare/state
+pnpm db:seed                      # two demo tasks, one locked
+pnpm dev                          # cf dev -> http://localhost:5173
+```
+
+Then, in another shell:
+
+```bash
+pnpm smoke                        # RPC CRUD over HTTP (create/toggle/locked error/delete)
+pnpm e2e                          # real Chrome: SSR, hydration, form, optimistic, rollback
+```
+
+`pnpm e2e` uses `playwright-core` with a local Chrome; set `CHROME_PATH` if it is not at the macOS/Linux default. It expects the dev server at `BASE_URL` (default `http://localhost:5173`).
+
+## Verify everything
+
+```bash
+pnpm typecheck                    # tsc 7.0.2+effect-tsgo
+pnpm test                         # 9 unit tests (schema, reducers, RHF resolver)
+pnpm check:effect                 # effect-scan strict: 0 errors, 0 warnings
+pnpm build                        # Vite/Cloudflare build
+cf deploy --dry-run               # validates the Worker + D1 binding, no upload
+pnpm verify                       # all of the above in one command
+```
+
+The E2E asserts, in order:
+
+1. **SSR** — a JavaScript-disabled browser receives the task titles in the HTML.
+2. **Hydration** — the JS page mounts with **0** `/api/rpc` requests and the seeded count.
+3. **Form validation** — an empty title shows the Effect Schema error and sends no RPC.
+4. **Form submit** — `CreateTask` then **`ListTasks`** (the explicit invalidation), and the row appears.
+5. **Optimistic success** — the checkbox flips before the delayed server response and stays.
+6. **Optimistic rollback** — a locked task flips immediately, the server refuses it, the checkbox returns and the error shows.
+7. **Delete** — the list returns to its initial count.
+
+## Project layout
+
+```
+src/shared/tasks.ts        Effect Schemas: Task, CreateTaskInput, errors
+src/shared/optimistic.ts   pure reducers (tested)
+src/server/db.ts           the tiny D1 service (prepare/bind/all/first/run)
+src/server/tasks.ts        list/create/toggle/delete as Effect programs
+src/server/rpc.ts          the RPC group (the one contract)
+src/server/handlers.ts     handlers = the service functions
+src/server/tasks-run.ts    the SSR preload's Effect.runPromise (executable edge)
+src/server/tasks-fn.ts     Start server function (imports the preload inside the handler)
+src/web/api.ts             AtomRpc client, tasksState cache, loadTasks, optimistic toggle
+src/web/TaskBoard.tsx      RHF form, optimistic list, explicit reload after mutations
+src/routes/index.tsx       loader -> useAtomInitialValues; registry per render
+src/routes/api/rpc.ts      Effect RPC web handler (per-request D1 layer)
+migrations/                D1 schema + seed
+scripts/                   db-local, rpc smoke, Playwright E2E, effect gate
+```
+
+## Deploy
+
+The D1 id in `cloudflare.config.ts` and `scripts/db-local.mjs` is a placeholder so the repo builds without an account. Create your own database once:
+
+```bash
+cf d1 create effect-start-db
+# put the returned id in cloudflare.config.ts (worker.env.DB.id)
+# and in scripts/db-local.mjs (DB_ID)
+cf d1 migrations apply <database-id>          # remote
+cf deploy                                     # builds, then deploys
+```
+
+`cf deploy` (and `pnpm deploy`) uploads the Worker and its assets. The Worker has no cron and no auth: put Cloudflare Access in front before exposing real data.
+
+## Notes and known edges
+
+- **`cf` beta engine warning**: `cf@1.0.0-beta.21` declares Node `^24.22`; this machine runs 24.14 and the CLI works. Pin/upgrade `cf` when you move Node.
+- **Local seed** writes the miniflare SQLite file directly because local D1 has no query endpoint (`sqlite3` required). Remote seeding is your migration/ops concern.
+- **Manual cache**: `tasksState` does not revalidate on mount; call `loadTasks()` after a mutation or from your own stale policy. This is deliberate: it makes hydration deterministic and one request path visible.
+- **Effect style**: no `async`/`await`, `try`/`catch`, `Date.now` or `Promise.all` in `src/`; the scanner enforces it. Framework boundaries (the RPC route's native `Response`, the server function's `Effect.runPromise`) are declared with reasons in `.effect-skill.json`.
+- **Effect gate pin**: `scripts/effect/scanner.json` pins the native scanner build `6efefc824702-clean`; `pnpm check:effect` fails (does not skip) if the binary is missing or another build.
