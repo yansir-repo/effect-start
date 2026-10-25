@@ -122,12 +122,14 @@ export const toggleTask = (id: string) =>
   });
 
 export const deleteTask = (id: string) =>
-  deleteQuery({ id }).pipe(
-    Effect.orDie,
-    Effect.flatMap((row) =>
-      Option.isNone(row)
-        ? Effect.fail({ message: "Task not found" })
-        : Effect.succeed({ id: row.value.id }),
-    ),
-  );
+  Effect.gen(function* () {
+    const current = yield* findQuery({ id }).pipe(Effect.orDie);
+    if (Option.isNone(current)) return yield* Effect.fail({ message: "Task not found" });
+    if (toTask(current.value).locked) {
+      return yield* Effect.fail({ message: "This task is locked" });
+    }
+    const row = yield* deleteQuery({ id }).pipe(Effect.orDie);
+    if (Option.isNone(row)) return yield* Effect.fail({ message: "Task not found" });
+    return { id: row.value.id };
+  });
 

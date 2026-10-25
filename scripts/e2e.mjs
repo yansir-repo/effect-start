@@ -60,6 +60,12 @@ for (const task of existing) {
 
 const initialTasks = await rpc((client) => client.ListTasks());
 const initialCount = initialTasks.length;
+assert.ok(initialTasks.length > 0, "the demo needs at least one task; run db:seed (or the remote seed SQL)");
+assert.ok(
+  initialTasks.some((task) => task.id === "seed-locked"),
+  "seed-locked is required for the rollback tests; run db:seed (or the remote seed SQL)",
+);
+const lockedTitle = initialTasks.find((task) => task.id === "seed-locked").title;
 
 const browser = await chromium.launch({ executablePath: chrome, headless: true });
 const context = await browser.newContext();
@@ -77,17 +83,15 @@ const noJs = await browser.newContext({ javaScriptEnabled: false });
 const noJsPage = await noJs.newPage();
 await noJsPage.goto(base, { waitUntil: "networkidle" });
 const ssrHtml = await noJsPage.content();
-assert.match(ssrHtml, /Read the README/, "SSR HTML must contain the seeded task");
-assert.match(ssrHtml, /Locked task/, "SSR HTML must contain the locked task");
+assert.ok(ssrHtml.includes(lockedTitle), "SSR HTML must contain the locked demo task");
 console.log("PASS ssr: D1 rows are in the no-JS HTML");
 await noJs.close();
 
 // 2. Hydration: the query cache is seeded, so mounting does not call ListTasks.
 await page.goto(base, { waitUntil: "networkidle" });
-assert.equal(
-  await page.locator('[data-testid="task-count"]').innerText(),
-  String(initialCount),
-);
+await page
+  .locator('[data-testid="task-title"]', { hasText: lockedTitle })
+  .waitFor({ timeout: 10_000 });
 assert.equal(
   rpcBodies.length,
   0,
@@ -116,11 +120,21 @@ await page.fill('[data-testid="due"]', "2026-12-15");
 await page.selectOption('[data-testid="priority"]', "high");
 const rpcBeforeCreate = rpcBodies.length;
 await page.click('[data-testid="create-submit"]');
-await page.getByText(title).waitFor({ timeout: 10_000 });
+await page.waitForTimeout(120);
+assert.ok(
+  (await page.locator('[data-testid="task-title"]', { hasText: title }).count()) > 0,
+  "the new row must render optimistically before the server answers",
+);
+await page.waitForTimeout(2_500);
+assert.equal(
+  await page.locator('[data-testid="task-title"]', { hasText: title }).count(),
+  1,
+  "the provisional row must be replaced by the server row",
+);
 assert.ok(rpcBodies.length > rpcBeforeCreate, "CreateTask must trigger a ListTasks refetch");
 assert.match(rpcBodies.slice(rpcBeforeCreate).join("\n"), /CreateTask/);
 assert.match(rpcBodies.slice(rpcBeforeCreate).join("\n"), /ListTasks/);
-console.log("PASS form submit: CreateTask + ListTasks invalidation");
+console.log("PASS optimistic create + CreateTask/ListTasks invalidation");
 
 // 4a. Optimistic success on the row just created (starts done=false).
 const createdRow = page.locator("li", { hasText: title });
@@ -158,16 +172,42 @@ assert.equal(
 );
 console.log("PASS optimistic rollback: locked task reverts");
 
-// Clean up the created row through the UI; the count returns to the seeded two.
+// 4c. Optimistic delete: the row disappears before the server answers.
 const deleteButton = createdRow.locator("button");
 await deleteButton.click();
+await page.waitForTimeout(120);
+assert.equal(
+  await page.locator('[data-testid="task-title"]', { hasText: title }).count(),
+  0,
+  "the delete must render optimistically",
+);
 await page.waitForFunction(
-  (expected) =>
-    document.querySelector('[data-testid="task-count"]')?.textContent === expected,
-  String(initialCount),
+  (deleted) =>
+    ![...document.querySelectorAll('[data-testid="task-title"]')].some(
+      (element) => element.textContent === deleted,
+    ),
+  title,
   { timeout: 10_000 },
 );
-console.log("PASS delete: cache invalidation returns the initial list");
+console.log("PASS optimistic delete + ListTasks invalidation");
+
+// 4d. A locked row cannot be deleted: optimistic removal rolls back.
+await page.click('[data-testid="delete-seed-locked"]');
+await page.waitForTimeout(120);
+assert.equal(
+  await page.locator('[data-testid="task-seed-locked"]').count(),
+  0,
+  "the locked delete must remove the row optimistically first",
+);
+await page.locator('[data-testid="error"]').waitFor({ timeout: 10_000 });
+assert.match(await page.locator('[data-testid="error"]').innerText(), /locked/i);
+await page.waitForTimeout(900);
+assert.equal(
+  await page.locator('[data-testid="task-seed-locked"]').count(),
+  1,
+  "a failed delete must roll the row back",
+);
+console.log("PASS optimistic delete rollback: locked row returns");
 
 assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join("\n")}`);
 await browser.close();

@@ -7,7 +7,7 @@ A small, verified boilerplate for **TanStack Start (SSR) + Effect** on **Cloudfl
 - one Worker: Start's SSR entry plus an **Effect RPC** endpoint at `/api/rpc`
 - **Effect Schema** shared by the RPC contract, the form and the tests
 - **Effect Atom** as the client cache, seeded from SSR and updated explicitly
-- **optimistic updates with rollback** (`Atom.optimistic` + `Atom.optimisticFn`)
+- **optimistic create / toggle / delete with rollback** (`Atom.optimistic` + `Atom.optimisticFn`)
 - **React Hook Form** with Effect's `effectTsResolver` (form state is `Encoded`, submit values are `Type`)
 - **D1** for data, **`cf` CLI** for build/deploy, **`effect-scan` strict** as a gate
 
@@ -35,7 +35,7 @@ browser ── /api/rpc (Effect RPC, JSON) ──► Worker route ── Effect 
 
 - **SSR preload is a server function, not the RPC route.** A Worker fetching its own URL is a self-subrequest. `src/server/tasks-run.ts` runs the same Effect service in-process; the browser uses the Effect RPC contract for every read/write after hydration.
 - **The cache is explicit.** `src/web/api.ts` defines `tasksState` (a writable, serializable `AsyncResult` atom) and `loadTasks` (an `Api.runtime.fn` that calls `ListTasks` and writes the cache). `useAtomInitialValues` seeds it from the loader data, so mounting does **not** call the RPC. Mutations call `loadTasks()` to invalidate.
-- **Optimistic toggles** wrap `tasksState` with `Atom.optimistic`; `Atom.optimisticFn` applies a reducer, keeps the optimistic value on success and **rolls back** on failure. `seed-locked` is a deterministic server-side failure for the E2E.
+- **Optimistic writes** wrap `tasksState` with `Atom.optimistic`; `Atom.optimisticFn` applies a reducer, keeps the optimistic value on success and **rolls back** on failure. Create inserts a provisional `tmp:` row that `loadTasks()` replaces with the server's row; delete removes the row and restores it on failure. `seed-locked` is the deterministic server-side failure for toggle and delete rollback.
 - **Forms** use the RPC input schema (`CreateTaskInput`) directly: RHF holds `Encoded` values (`due` is a string); `effectTsResolver` hands `handleSubmit` the decoded `Type` (`due` is a `Date`), which the RPC client encodes again for the wire.
 - **No output validator in Start.** The RPC success schema is the output contract; server functions are only the SSR preload.
 
@@ -73,10 +73,11 @@ The E2E asserts, in order:
 1. **SSR** — a JavaScript-disabled browser receives the task titles in the HTML.
 2. **Hydration** — the JS page mounts with **0** `/api/rpc` requests and the seeded count.
 3. **Form validation** — an empty title shows the Effect Schema error and sends no RPC.
-4. **Form submit** — `CreateTask` then **`ListTasks`** (the explicit invalidation), and the row appears.
-5. **Optimistic success** — the checkbox flips before the delayed server response and stays.
-6. **Optimistic rollback** — a locked task flips immediately, the server refuses it, the checkbox returns and the error shows.
-7. **Delete** — the list returns to its initial count.
+4. **Optimistic create** — the provisional row appears before the delayed `CreateTask`; the server row replaces it and `ListTasks` refetches.
+5. **Optimistic toggle** — the checkbox flips before the delayed server response and stays.
+6. **Toggle rollback** — a locked task flips immediately, the server refuses it, the checkbox returns and the error shows.
+7. **Optimistic delete** — the row disappears before the delayed `DeleteTask`, and `ListTasks` refetches.
+8. **Delete rollback** — deleting a locked row removes it immediately, then the server refuses and the row returns.
 
 ## Project layout
 
@@ -89,7 +90,7 @@ src/server/rpc.ts          the RPC group (the one contract)
 src/server/handlers.ts     handlers = the service functions
 src/server/tasks-run.ts    the SSR preload's Effect.runPromise (executable edge)
 src/server/tasks-fn.ts     Start server function (imports the preload inside the handler)
-src/web/api.ts             AtomRpc client, tasksState cache, loadTasks, optimistic toggle
+src/web/api.ts             AtomRpc client, tasksState cache, loadTasks, optimistic create/toggle/delete
 src/web/TaskBoard.tsx      RHF form, optimistic list, explicit reload after mutations
 src/routes/index.tsx       loader -> useAtomInitialValues; registry per render
 src/routes/api/rpc.ts      Effect RPC web handler (per-request D1 layer)
@@ -147,7 +148,7 @@ For this boilerplate, all access goes through one `D1Client` per request: no ses
 
 - **`cf` beta engine warning**: `cf@1.0.0-beta.21` declares Node `^24.22`; this machine runs 24.14 and the CLI works. Pin/upgrade `cf` when you move Node.
 - **Local seed** writes the miniflare SQLite file directly because local D1 has no query endpoint (`sqlite3` required). Remote seeding is your migration/ops concern.
-- **Manual cache**: `tasksState` does not revalidate on mount; call `loadTasks()` after a mutation or from your own stale policy. This is deliberate: it makes hydration deterministic and one request path visible.
-- **SQL failures are defects**: `src/server/tasks.ts` uses `Effect.orDie` for `SqlError`; a broken statement has no meaningful recovery. Domain failures (`Task not found`, `locked`) stay typed and reach the RPC error channel.
+- **Manual cache**: `tasksState` does not revalidate on mount; call `loadTasks()` after a mutation or from your own stale policy. This is deliberate: it makes hydration deterministic and one request path visible. Optimistic create rows use a `tmp:` id and are disabled for further actions until the reload replaces them.
+- **SQL failures are defects**: `src/server/tasks.ts` uses `Effect.orDie` for `SqlError`; a broken statement has no meaningful recovery. Domain failures (`Task not found`, `locked`) stay typed and reach the RPC error channel. A locked task refuses both toggle and delete, which is what the optimistic rollback tests use.
 - **Effect style**: no `async`/`await`, `try`/`catch`, `Date.now` or `Promise.all` in `src/`; the scanner enforces it. Framework boundaries (the RPC route's native `Response`, the server function's `Effect.runPromise`) are declared with reasons in `.effect-skill.json`.
 - **Effect gate pin**: `scripts/effect/scanner.json` pins the native scanner build `6efefc824702-clean`; `pnpm check:effect` fails (does not skip) if the binary is missing or another build.

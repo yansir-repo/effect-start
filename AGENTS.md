@@ -15,7 +15,7 @@ Read `README.md` first; this file is the rules for changing the code.
 - **Server-only imports** (`cloudflare:workers`, D1) must be inside a module imported from a server-function handler (dynamic import), never at the top of a module the client also imports. `tasks-fn.ts` deliberately imports `tasks-run.ts` inside the handler.
 - **D1** is reached only through `src/server/d1.ts` (`D1Client.layer`) and `SqlSchema` in `src/server/tasks.ts`; keep the per-request binding and typed rows. Do not add a second ORM/schema layer.
 - The cache is `tasksState` + `loadTasks`. After a mutation, call `loadTasks()`; don't add a second loader cache for the same rows.
-- Optimistic behavior is `Atom.optimistic` + `Atom.optimisticFn`; reducers live in `src/shared/optimistic.ts` and are unit-tested.
+- Optimistic behavior is `Atom.optimistic` + `Atom.optimisticFn` for create/toggle/delete; reducers live in `src/shared/optimistic.ts` and are unit-tested. Create uses a `tmp:` id until `loadTasks()` replaces it; locked rows refuse toggle and delete so the E2E has deterministic rollbacks.
 
 ## Style (the gate)
 

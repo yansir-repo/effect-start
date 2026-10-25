@@ -3,8 +3,8 @@ import { FetchHttpClient } from "effect/http";
 import { AsyncResult, Atom, AtomRpc } from "effect/reactivity";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { TasksRpcs } from "../server/rpc.ts";
-import { toggleTaskInList } from "../shared/optimistic.ts";
-import { Task } from "../shared/tasks.ts";
+import { removeTaskFromList, toggleTaskInList } from "../shared/optimistic.ts";
+import { type CreateTaskInput, Task } from "../shared/tasks.ts";
 
 /** The browser's typed RPC client. */
 export class Api extends AtomRpc.Service<Api>()("Api", {
@@ -52,6 +52,42 @@ export const deleteTaskMutation = Api.mutation("DeleteTask");
 
 /** The cache plus a writable optimistic layer; failures roll back to the source. */
 export const optimisticTasks = tasksState.pipe(Atom.optimistic);
+
+/** Adds a provisional row; the server's id replaces it after `loadTasks()`. */
+export const createTaskOptimistic = optimisticTasks.pipe(
+  Atom.optimisticFn({
+    reducer: (current, input: { readonly payload: CreateTaskInput }) =>
+      AsyncResult.map(current, (tasks) =>
+        [
+          ...tasks,
+          {
+            id: `tmp:${crypto.randomUUID()}`,
+            title: input.payload.title.trim(),
+            due: input.payload.due.toISOString(),
+            priority: input.payload.priority,
+            done: false,
+            locked: false,
+            createdAt: "1970-01-01T00:00:00.000Z",
+          } satisfies Task,
+        ],
+      ),
+    fn: createTaskMutation,
+  }),
+);
+
+/** Removes the row immediately; a server failure rolls it back. */
+export const deleteTaskOptimistic = optimisticTasks.pipe(
+  Atom.optimisticFn({
+    reducer: (
+      current,
+      input: { readonly payload: { readonly id: string } },
+    ) =>
+      AsyncResult.map(current, (tasks) =>
+        removeTaskFromList(tasks, input.payload.id),
+      ),
+    fn: deleteTaskMutation,
+  }),
+);
 
 export const toggleTask = optimisticTasks.pipe(
   Atom.optimisticFn({

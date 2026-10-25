@@ -6,8 +6,8 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { CreateTaskInput, type Priority, type Task } from "../shared/tasks.ts";
 import {
-  createTaskMutation,
-  deleteTaskMutation,
+  createTaskOptimistic,
+  deleteTaskOptimistic,
   loadTasks,
   optimisticTasks,
   tasksState,
@@ -107,7 +107,8 @@ function TaskRow({
   readonly onReload: () => Promise<void>;
 }) {
   const toggle = useAtomSet(toggleTask, { mode: "promiseExit" });
-  const remove = useAtomSet(deleteTaskMutation, { mode: "promiseExit" });
+  const remove = useAtomSet(deleteTaskOptimistic, { mode: "promiseExit" });
+  const pending = task.id.startsWith("tmp:");
 
   const onToggle = (): Promise<void> => {
     onError(null);
@@ -141,6 +142,7 @@ function TaskRow({
         checked={task.done}
         aria-label={`Toggle ${task.title}`}
         data-testid={`toggle-${task.id}`}
+        disabled={pending}
         onChange={() => void onToggle()}
       />
       <div className="task-body">
@@ -150,6 +152,7 @@ function TaskRow({
         <span className="meta">
           Due {formatDue(task.due)} · {priorityLabel[task.priority]}
           {task.locked ? " · locked" : ""}
+          {pending ? " · saving…" : ""}
         </span>
       </div>
       <button
@@ -157,6 +160,7 @@ function TaskRow({
         className="ghost danger"
         aria-label={`Delete ${task.title}`}
         data-testid={`delete-${task.id}`}
+        disabled={pending}
         onClick={() => void onDelete()}
       >
         Delete
@@ -172,7 +176,7 @@ function CreateTaskForm({
   readonly onError: (message: string | null) => void;
   readonly onReload: () => Promise<void>;
 }) {
-  const create = useAtomSet(createTaskMutation, { mode: "promiseExit" });
+  const create = useAtomSet(createTaskOptimistic, { mode: "promiseExit" });
   const form = useForm<FormValues, unknown, SubmitValues>({
     resolver: effectTsResolver(CreateTaskInput, undefined, { mode: "async" }),
     defaultValues: DEFAULTS,
