@@ -1,6 +1,6 @@
 # effect-start
 
-Live demo: <https://effect-start.yansir.workers.dev> (public, no auth, demo data).
+Live demo: <https://effect-start.yansir.workers.dev> — behind **Cloudflare Access**. Sign in with an allowed email; the E2E uses a service token from `.dev.vars`.
 
 A small, verified boilerplate for **TanStack Start (SSR) + Effect** on **Cloudflare Workers**:
 
@@ -8,8 +8,11 @@ A small, verified boilerplate for **TanStack Start (SSR) + Effect** on **Cloudfl
 - **Effect Schema** shared by the RPC contract, the form and the tests
 - **Effect Atom** as the client cache, seeded from SSR and updated explicitly
 - **optimistic create / toggle / delete with rollback** (`Atom.optimistic` + `Atom.optimisticFn`)
+- **Cloudflare Access** authentication and **per-owner rows** (no cross-user reads or writes)
+- **URL-driven search/filter/pagination** via TanStack Router + Effect Schema, server-side in D1
+- **TanStack Table + Virtual** on a selective-SSR (`ssr: "data-only"`) route
 - **React Hook Form** with Effect's `effectTsResolver` (form state is `Encoded`, submit values are `Type`)
-- **D1** for data, **`cf` CLI** for build/deploy, **`effect-scan` strict** as a gate
+- **D1** through `@effect/sql-d1`, **`cf` CLI** for build/deploy, **`effect-scan` strict** as a gate
 
 The domain is deliberately tiny (a task list) so the boundaries are visible; replace `tasks` with your own service, not the wiring.
 
@@ -22,7 +25,10 @@ The domain is deliberately tiny (a task list) so the boundaries are visible; rep
 | Contracts | Effect 4.0.5, Effect RPC (`effect/rpc`), Effect Schema |
 | Client cache | Effect Atom (`effect/reactivity`) + `@effect/atom-react` 4.0.5 |
 | Forms | React Hook Form 7.91 + `@hookform/resolvers` `effectTsResolver` |
+| Auth | Cloudflare Access at the edge + JWT verification (`jose`) in the Worker; `CurrentUser` service and `owner` column |
 | Data | D1 through `@effect/sql-d1` (`D1Client` → `SqlClient`) with `SqlSchema` typed rows; migrations in `migrations/` applied by `cf` |
+| URL state | TanStack Router `validateSearch` with `Schema.toStandardSchemaV1(TaskFilter)`, `loaderDeps`; server LIMIT/OFFSET + count |
+| Table | TanStack Table 8 (`useReactTable`, manual pagination) + TanStack Virtual; `/table` is `ssr: "data-only"` |
 | Gate | TypeScript 7 + `@effect/tsgo`, Vitest 5, `effect-scan` strict, Playwright (system Chrome) |
 
 ## How the pieces meet
@@ -37,6 +43,8 @@ browser ── /api/rpc (Effect RPC, JSON) ──► Worker route ── Effect 
 - **The cache is explicit.** `src/web/api.ts` defines `tasksState` (a writable, serializable `AsyncResult` atom) and `loadTasks` (an `Api.runtime.fn` that calls `ListTasks` and writes the cache). `useAtomInitialValues` seeds it from the loader data, so mounting does **not** call the RPC. Mutations call `loadTasks()` to invalidate.
 - **Optimistic writes** wrap `tasksState` with `Atom.optimistic`; `Atom.optimisticFn` applies a reducer, keeps the optimistic value on success and **rolls back** on failure. Create inserts a provisional `tmp:` row and clears the form immediately (`loadTasks()` later replaces the row with the server's row; a failure restores both the row and the typed values); delete removes the row and restores it on failure. `seed-locked` is the deterministic server-side failure for toggle and delete rollback.
 - **Forms** use the RPC input schema (`CreateTaskInput`) directly: RHF holds `Encoded` values (`due` is a string); `effectTsResolver` hands `handleSubmit` the decoded `Type` (`due` is a `Date`), which the RPC client encodes again for the wire.
+- **Auth is a request property.** `src/server/access.ts` verifies the Access JWT against the team JWKS + app AUD, and `src/start.ts` gates every request. Local `cf dev` uses `dev@local`. The RPC route and server functions resolve the same user; every SQL statement is scoped by `owner`.
+- **Filters/pagination live in the URL.** `TaskFilter` is both the router search schema and the RPC payload. `SqlSchema` builds `WHERE owner … AND status … AND title LIKE …` plus a `COUNT(*)`; the table route sees one page at a time.
 - **No output validator in Start.** The RPC success schema is the output contract; server functions are only the SSR preload.
 
 ## Run it
@@ -52,7 +60,9 @@ Then, in another shell:
 
 ```bash
 pnpm smoke                        # RPC CRUD over HTTP (create/toggle/locked error/delete)
-pnpm e2e                          # real Chrome: SSR, hydration, form, optimistic, rollback
+pnpm e2e                          # real Chrome: SSR, hydration, filters, table, optimistic, rollback
+# Deployed: BASE_URL=https://effect-start.yansir.workers.dev pnpm e2e
+# (reads CF_ACCESS_CLIENT_ID/SECRET from the gitignored .dev.vars)
 ```
 
 `pnpm e2e` uses `playwright-core` with a local Chrome; set `CHROME_PATH` if it is not at the macOS/Linux default. It expects the dev server at `BASE_URL` (default `http://localhost:5173`).
@@ -60,7 +70,7 @@ pnpm e2e                          # real Chrome: SSR, hydration, form, optimisti
 ## Verify everything
 
 ```bash
-pnpm typecheck                    # tsc 7.0.2+effect-tsgo
+pnpm typecheck                    # cf workers types (generated Env) + tsc 7.0.2+effect-tsgo
 pnpm test                         # 9 unit tests (schema, reducers, RHF resolver)
 pnpm check:effect                 # effect-scan strict: 0 errors, 0 warnings
 pnpm build                        # Vite/Cloudflare build
@@ -71,31 +81,44 @@ pnpm verify                       # all of the above in one command
 The E2E asserts, in order:
 
 1. **SSR** — a JavaScript-disabled browser receives the task titles in the HTML.
-2. **Hydration** — the JS page mounts with **0** `/api/rpc` requests and the seeded count.
+2. **Hydration** — the JS page mounts with **0** `/api/rpc` requests.
 3. **Form validation** — an empty title shows the Effect Schema error and sends no RPC.
-4. **Optimistic create** — the provisional row appears before the delayed `CreateTask`; the server row replaces it and `ListTasks` refetches.
+4. **Optimistic create** — the provisional row appears and the input clears before the delayed `CreateTask`; the server row replaces it and `ListTasks` refetches.
 5. **Optimistic toggle** — the checkbox flips before the delayed server response and stays.
 6. **Toggle rollback** — a locked task flips immediately, the server refuses it, the checkbox returns and the error shows.
 7. **Optimistic delete** — the row disappears before the delayed `DeleteTask`, and `ListTasks` refetches.
 8. **Delete rollback** — deleting a locked row removes it immediately, then the server refuses and the row returns.
+9. **Search** — Pacer debounces the text box, the URL carries `q`, and the server filter narrows the page.
+10. **Pagination** — `?pageSize=1&page=2` renders the second page from D1.
+11. **Table** — `/table` renders TanStack Table + Virtual rows.
+12. **Selective SSR** — no-JS `/table` does **not** contain the table; the component is client-only, the data is server-loaded.
+13. **Server route** — `/api/export` returns the authenticated user's CSV.
 
 ## Project layout
 
 ```
-src/shared/tasks.ts        Effect Schemas: Task, CreateTaskInput, errors
+src/shared/tasks.ts        Effect Schemas: Task, TaskFilter, TaskPage, CreateTaskInput, errors
 src/shared/optimistic.ts   pure reducers (tested)
+src/server/access.ts       Access JWT -> User (local dev -> dev@local)
+src/server/user.ts         CurrentUser service + User type
 src/server/d1.ts           the request-scoped D1Client layer (Effect SQL)
-src/server/tasks.ts        list/create/toggle/delete as SqlSchema queries
+src/server/tasks.ts        owner-scoped, filtered/paginated SqlSchema queries
 src/server/rpc.ts          the RPC group (the one contract)
-src/server/handlers.ts     handlers = the service functions
+src/server/handlers.ts     handlers = the service functions, user-scoped
 src/server/tasks-run.ts    the SSR preload's Effect.runPromise (executable edge)
+src/server/export-run.ts   the CSV route's Effect.runPromise (executable edge)
 src/server/tasks-fn.ts     Start server function (imports the preload inside the handler)
-src/web/api.ts             AtomRpc client, tasksState cache, loadTasks, optimistic create/toggle/delete
-src/web/TaskBoard.tsx      RHF form, optimistic list, explicit reload after mutations
-src/routes/index.tsx       loader -> useAtomInitialValues; registry per render
-src/routes/api/rpc.ts      Effect RPC web handler (per-request D1 layer)
-migrations/                D1 schema + seed
-scripts/                   db-local, rpc smoke, Playwright E2E, effect gate
+src/start.ts               request middleware: log + Access gate
+src/web/api.ts             AtomRpc client, tasksState/totalState, loadTasks(filter), optimistic writes
+src/web/TaskFilters.tsx    URL filters, Pacer-debounced search, pager
+src/web/TaskTable.tsx      TanStack Table + Virtual
+src/web/TaskBoard.tsx      RHF form, optimistic list/table, explicit reload after mutations
+src/routes/index.tsx       SSR list page; search validation + loader
+src/routes/table.tsx       ssr: "data-only" table page
+src/routes/api/rpc.ts      Effect RPC web handler (per-request D1 + user layers)
+src/routes/api/export.ts   CSV server route
+migrations/                D1 schema + owner migration + seed
+scripts/                   db-local, access-env, RPC smoke, Playwright E2E, effect gate
 ```
 
 ## Deploy
@@ -111,7 +134,26 @@ cf d1 migrations apply <database-id>          # remote; then seed if you want th
 pnpm deploy:worker                            # builds, then deploys
 ```
 
-`cf deploy` (or `pnpm deploy:worker`) uploads the Worker and its assets. `pnpm deploy` is **pnpm's built-in** and needs a target directory, so use `pnpm run deploy` or `pnpm deploy:worker`. The Worker has no cron and no auth: put Cloudflare Access in front before exposing real data.
+`cf deploy` (or `pnpm deploy:worker`) uploads the Worker and its assets. `pnpm deploy` is **pnpm's built-in** and needs a target directory, so use `pnpm run deploy` or `pnpm deploy:worker`.
+
+### Cloudflare Access
+
+This deployment is protected by the Access app **effect-start** on `nosunthx.cloudflareaccess.com`:
+
+- member policy: `member@example.com`, `member2@example.com` (email OTP);
+- `non_identity` policy for the **`effect-start-e2e`** service token (used by the deployed E2E and smoke);
+- `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are plain bindings in `cloudflare.config.ts`;
+- `src/start.ts` gates every request, `src/server/access.ts` verifies the JWT (`jose` + the team JWKS) and returns `User`; the RPC route and server functions pass that user into owner-scoped SQL.
+
+Local `cf dev` has no Access and uses `dev@local`. For a fresh account, create the Access app, member policy and service token in the dashboard/API (the `cf` CLI logs in but does not create Access apps), copy the app `aud` into `ACCESS_AUD`, and put the service token in the gitignored `.dev.vars`:
+
+```bash
+CF_ACCESS_CLIENT_ID=...
+CF_ACCESS_CLIENT_SECRET=...
+BASE_URL=https://effect-start.yansir.workers.dev pnpm e2e
+```
+
+Demo rows are seeded per identity: `member@example.com` and the service token each have a normal + locked task. A new identity starts with an empty list.
 
 ## Do you need Drizzle (or another ORM)?
 
@@ -146,9 +188,12 @@ For this boilerplate, all access goes through one `D1Client` per request: no ses
 
 ## Notes and known edges
 
+- **Generated Env**: `pnpm typecheck` runs `cf workers types` (the config is the source) and writes `.cloudflare/types/index.d.ts`; it is gitignored, so a fresh clone regenerates it on typecheck. Do not hand-write `Cloudflare.Env`.
+- **Access identity**: a person is keyed by email, a service token by `service:<client_id>` (its JWT has `common_name`, not `email`). The E2E token's rows are separate from `member@example.com`'s rows by design.
 - **`cf` beta engine warning**: `cf@1.0.0-beta.21` declares Node `^24.22`; this machine runs 24.14 and the CLI works. Pin/upgrade `cf` when you move Node.
 - **Local seed** writes the miniflare SQLite file directly because local D1 has no query endpoint (`sqlite3` required). Remote seeding is your migration/ops concern.
-- **Manual cache**: `tasksState` does not revalidate on mount; call `loadTasks()` after a mutation or from your own stale policy. This is deliberate: it makes hydration deterministic and one request path visible. Optimistic create rows use a `tmp:` id and are disabled for further actions until the reload replaces them.
+- **Manual cache**: `tasksState` does not revalidate on mount; call `loadTasks(filter)` after a mutation or from your own stale policy. This is deliberate: it makes hydration deterministic and one request path visible. Optimistic create rows use a `tmp:` id and are disabled for further actions until the reload replaces them. The cache holds the current URL page; changing filters replaces it rather than keeping one cache per filter.
+- **Table is read-only**: `/table` shows the current page with TanStack Table/Virtual and no row actions; the list page owns toggle/delete. It is `ssr: "data-only"`, so its data is server-loaded but the table renders on the client.
 - **SQL failures are defects**: `src/server/tasks.ts` uses `Effect.orDie` for `SqlError`; a broken statement has no meaningful recovery. Domain failures (`Task not found`, `locked`) stay typed and reach the RPC error channel. A locked task refuses both toggle and delete, which is what the optimistic rollback tests use.
 - **Effect style**: no `async`/`await`, `try`/`catch`, `Date.now` or `Promise.all` in `src/`; the scanner enforces it. Framework boundaries (the RPC route's native `Response`, the server function's `Effect.runPromise`) are declared with reasons in `.effect-skill.json`.
 - **Effect gate pin**: `scripts/effect/scanner.json` pins the native scanner build `6efefc824702-clean`; `pnpm check:effect` fails (does not skip) if the binary is missing or another build.

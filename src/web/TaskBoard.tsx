@@ -1,10 +1,21 @@
-import { useAtomInitialValues, useAtomSet, useAtomValue } from "@effect/atom-react";
+import {
+  RegistryContext,
+  useAtomInitialValues,
+  useAtomSet,
+  useAtomValue,
+} from "@effect/atom-react";
 import { effectTsResolver } from "@hookform/resolvers/effect-ts";
 import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
-import { CreateTaskInput, type Priority, type Task } from "../shared/tasks.ts";
+import {
+  CreateTaskInput,
+  type Priority,
+  type Task,
+  type TaskFilter,
+  type TaskPage,
+} from "../shared/tasks.ts";
 import {
   createTaskOptimistic,
   deleteTaskOptimistic,
@@ -12,8 +23,11 @@ import {
   optimisticTasks,
   tasksState,
   toggleTask,
+  totalState,
 } from "./api.ts";
 import { errorText } from "./errors.ts";
+import { TaskFilters } from "./TaskFilters.tsx";
+import { TaskTable } from "./TaskTable.tsx";
 import { formatDue, priorityLabel } from "./format.ts";
 
 type FormValues = typeof CreateTaskInput.Encoded;
@@ -26,18 +40,35 @@ const DEFAULTS: FormValues = {
 };
 
 export function TaskBoard({
-  initialTasks,
+  initialPage,
+  filter,
+  to,
+  view,
 }: {
-  readonly initialTasks: ReadonlyArray<Task>;
+  readonly initialPage: TaskPage;
+  readonly filter: TaskFilter;
+  readonly to: "/" | "/table";
+  readonly view: "list" | "table";
 }) {
-  useAtomInitialValues([[tasksState, AsyncResult.success(initialTasks)]]);
+  useAtomInitialValues([
+    [tasksState, AsyncResult.success(initialPage.tasks)],
+    [totalState, initialPage.total],
+  ]);
+  const registry = useContext(RegistryContext);
   const result = useAtomValue(optimisticTasks);
+  const total = useAtomValue(totalState);
   const load = useAtomSet(loadTasks, { mode: "promiseExit" });
   const [error, setError] = useState<string | null>(null);
   const tasks = AsyncResult.isSuccess(result) ? result.value : [];
 
+  // A new URL/filter gives a new loader page; replace the cache with it.
+  useEffect(() => {
+    registry.set(tasksState, AsyncResult.success(initialPage.tasks));
+    registry.set(totalState, initialPage.total);
+  }, [registry, initialPage]);
+
   const reload = (): Promise<void> =>
-    load().then((exit) => {
+    load(filter).then((exit) => {
       if (Exit.isFailure(exit)) setError(errorText(exit.cause));
       else setError(null);
     });
@@ -52,6 +83,8 @@ export function TaskBoard({
         </p>
       </section>
 
+      <TaskFilters filter={filter} total={total} to={to} />
+
       <CreateTaskForm onError={setError} onReload={reload} />
 
       {error !== null && (
@@ -63,7 +96,7 @@ export function TaskBoard({
       <section className="card">
         <div className="row between">
           <h2>
-            Your tasks <span className="count" data-testid="task-count">{tasks.length}</span>
+            Your tasks <span className="count" data-testid="task-count">{total}</span>
           </h2>
           <button
             type="button"
@@ -87,11 +120,20 @@ export function TaskBoard({
           <p data-testid="empty">No tasks yet. Add one above.</p>
         )}
 
-        <ul className="tasks" data-testid="tasks">
-          {tasks.map((task) => (
-            <TaskRow key={task.id} task={task} onError={setError} onReload={reload} />
-          ))}
-        </ul>
+        {view === "table" ? (
+          <TaskTable
+            tasks={tasks}
+            total={total}
+            page={filter.page ?? 1}
+            pageSize={filter.pageSize ?? 20}
+          />
+        ) : (
+          <ul className="tasks" data-testid="tasks">
+            {tasks.map((task) => (
+              <TaskRow key={task.id} task={task} onError={setError} onReload={reload} />
+            ))}
+          </ul>
+        )}
       </section>
     </main>
   );

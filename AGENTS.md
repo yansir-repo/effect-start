@@ -10,11 +10,15 @@ Read `README.md` first; this file is the rules for changing the code.
 
 ## Boundaries
 
-- **SSR preload** is `src/server/tasks-run.ts` → `src/server/tasks-fn.ts` (a Start server function). It is the only `Effect.runPromise` in the app; it is declared in `.effect-skill.json`.
+- **SSR preload** is `src/server/tasks-run.ts` → `src/server/tasks-fn.ts` (a Start server function). `src/server/export-run.ts` is the CSV route's separate edge; both are declared in `.effect-skill.json`.
+- **Every query is owner-scoped.** `src/server/access.ts` verifies the Access JWT and returns a `User`; `src/start.ts` gates requests; `CurrentUser` is provided to RPC handlers. Never add a query that does not filter by `owner` (or explicitly documents why it is global).
+- **The URL is the filter state.** `TaskFilter` is both `validateSearch` and the RPC payload; `listTasks` does the `WHERE`/`COUNT`/`LIMIT`. Don't add a client-side filter that bypasses the server contract.
+- **Generated Env**: `pnpm typecheck` runs `cf workers types` from `cloudflare.config.ts`. Don't hand-write `Cloudflare.Env`.
 - **Client data** goes through Effect RPC at `/api/rpc`; don't `fetch` the route directly.
 - **Server-only imports** (`cloudflare:workers`, D1) must be inside a module imported from a server-function handler (dynamic import), never at the top of a module the client also imports. `tasks-fn.ts` deliberately imports `tasks-run.ts` inside the handler.
 - **D1** is reached only through `src/server/d1.ts` (`D1Client.layer`) and `SqlSchema` in `src/server/tasks.ts`; keep the per-request binding and typed rows. Do not add a second ORM/schema layer.
-- The cache is `tasksState` + `loadTasks`. After a mutation, call `loadTasks()`; don't add a second loader cache for the same rows.
+- The cache is `tasksState` + `totalState` + `loadTasks(filter)`. After a mutation, call `loadTasks(filter)`; don't add a second loader cache for the same rows.
+- `/table` is deliberately `ssr: "data-only"` and read-only; keep row actions on `/` unless you also extract the action hook.
 - Optimistic behavior is `Atom.optimistic` + `Atom.optimisticFn` for create/toggle/delete; reducers live in `src/shared/optimistic.ts` and are unit-tested. Create uses a `tmp:` id until `loadTasks()` replaces it; locked rows refuse toggle and delete so the E2E has deterministic rollbacks.
 
 ## Style (the gate)
@@ -23,6 +27,7 @@ Read `README.md` first; this file is the rules for changing the code.
 - No `Effect.run*` except the declared executable edge.
 - `pnpm check:effect` runs the native `effect-scan` in strict mode; warnings fail. If a framework boundary needs an exception, add an `allowedAdapters` entry with an owner, a reason, and the exact rules — not a blanket ignore.
 - Before pushing: `pnpm verify`.
+- Deployed E2E/smoke need the Access service token in `.dev.vars`; local `cf dev` uses `dev@local` and needs neither.
 
 ## Data
 

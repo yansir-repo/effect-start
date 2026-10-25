@@ -4,7 +4,12 @@ import { AsyncResult, Atom, AtomRpc } from "effect/reactivity";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { TasksRpcs } from "../server/rpc.ts";
 import { removeTaskFromList, toggleTaskInList } from "../shared/optimistic.ts";
-import { type CreateTaskInput, Task } from "../shared/tasks.ts";
+import {
+  type CreateTaskInput,
+  Task,
+  type TaskFilter,
+  type TaskPage,
+} from "../shared/tasks.ts";
 
 /** The browser's typed RPC client. */
 export class Api extends AtomRpc.Service<Api>()("Api", {
@@ -36,13 +41,17 @@ export const tasksState = Atom.serializable(
   },
 );
 
-/** Fetch the list through Effect RPC and write it into the cache. */
-export const loadTasks = Api.runtime.fn((_: void, get) =>
+/** The current page's total, kept beside the cache (the header/pager reads it). */
+export const totalState = Atom.make(0);
+
+/** Fetch one filtered page through Effect RPC and write it into the cache. */
+export const loadTasks = Api.runtime.fn((filter: TaskFilter, get) =>
   Effect.gen(function* () {
     const client = yield* Api;
-    const tasks = yield* client("ListTasks", undefined);
-    get.set(tasksState, AsyncResult.success(tasks));
-    return tasks;
+    const page = yield* client("ListTasks", filter);
+    get.set(tasksState, AsyncResult.success(page.tasks));
+    get.set(totalState, page.total);
+    return page;
   }),
 );
 

@@ -20,6 +20,12 @@ export default defineConfig(() => ({
         name: "effect-start-db",
         id: "8b8dca0b-4c6d-4b47-b4b7-be41ff5da3bb",
       }),
+      // Cloudflare Access (Zero Trust) app "effect-start"; the Worker verifies the
+      // forwarded JWT against the team's JWKS and this app's AUD.
+      ACCESS_TEAM_DOMAIN: bindings.text("nosunthx.cloudflareaccess.com"),
+      ACCESS_AUD: bindings.text(
+        "b2cdc81ee3dcbf7abd783b19b4c2f4e91d7b8072976898c06e9ecb210ccaa47d",
+      ),
     },
   },
 }));

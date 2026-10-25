@@ -5,12 +5,15 @@ import {
   DeleteTaskInput,
   Task,
   TaskError,
+  TaskFilter,
+  TaskPage,
   ToggleTaskInput,
 } from "../shared/tasks.ts";
 
 /** The one contract: the browser client and the Worker handlers share these schemas. */
 export const ListTasks = Rpc.make("ListTasks", {
-  success: Schema.Array(Task),
+  payload: TaskFilter,
+  success: TaskPage,
 });
 
 export const CreateTask = Rpc.make("CreateTask", {

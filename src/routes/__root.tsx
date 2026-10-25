@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import {
   HeadContent,
+  Link,
   Outlet,
   Scripts,
   createRootRoute,
@@ -42,6 +43,12 @@ function RootDocument(): ReactNode {
             effect-start
           </a>
           <span className="tagline">SSR · Effect Schema · Effect RPC · Effect Atom</span>
+          <nav className="nav">
+            <Link to="/" activeOptions={{ exact: true }}>
+              List
+            </Link>
+            <Link to="/table">Table</Link>
+          </nav>
         </header>
         <Outlet />
         <Scripts />

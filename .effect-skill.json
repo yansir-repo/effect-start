@@ -19,6 +19,20 @@
           "export": "runGetTasks"
         }
       }
+    },
+    {
+      "path": "src/server/export-run.ts",
+      "owner": "CSV export server route",
+      "reason": "TanStack Start's server route handler is a Promise API; runExport is the one place the user's rows cross from Effect SQL into the CSV response.",
+      "execution": {
+        "lifecycle": "exported-function",
+        "runners": [
+          "Effect.runPromise"
+        ],
+        "function": {
+          "export": "runExport"
+        }
+      }
     }
   ],
   "allowedAdapters": [
@@ -26,6 +40,22 @@
       "path": "src/routes/api/rpc.ts",
       "owner": "Effect RPC web handler (Worker HTTP boundary)",
       "reason": "The route is the platform edge: Effect's HttpRouter produces a web Response and the route reads its body before disposing the runtime, then returns it unchanged. Request/Response are the Worker contract here, not application data handling.",
+      "rules": [
+        "EFF402"
+      ]
+    },
+    {
+      "path": "src/start.ts",
+      "owner": "Start request middleware",
+      "reason": "The Access gate returns a native 401 Response before the router or server function runs; this is the HTTP boundary, not application data handling.",
+      "rules": [
+        "EFF402"
+      ]
+    },
+    {
+      "path": "src/routes/api/export.ts",
+      "owner": "CSV server route",
+      "reason": "The route returns a downloadable text/csv Response (and a native 401 for an unauthenticated request); the platform Response is the product here.",
       "rules": [
         "EFF402"
       ]

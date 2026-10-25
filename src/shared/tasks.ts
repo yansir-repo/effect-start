@@ -33,5 +33,39 @@ export type CreateTaskInput = typeof CreateTaskInput.Type;
 export const ToggleTaskInput = Schema.Struct({ id: Schema.String });
 export const DeleteTaskInput = Schema.Struct({ id: Schema.String });
 
+/** URL/filter state; every field is optional so `validateSearch` can hand it through. */
+export const TaskFilter = Schema.Struct({
+  status: Schema.optional(Schema.Literals(["open", "done"])),
+  q: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
+  page: Schema.optional(
+    Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)),
+  ),
+  pageSize: Schema.optional(
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isBetween({ minimum: 1, maximum: 100 }),
+    ),
+  ),
+});
+export type TaskFilter = typeof TaskFilter.Type;
+
+export const TaskPage = Schema.Struct({
+  tasks: Schema.Array(Task),
+  total: Schema.Number,
+  page: Schema.Number,
+  pageSize: Schema.Number,
+});
+export type TaskPage = typeof TaskPage.Type;
+
+export const DEFAULT_PAGE_SIZE = 20;
+
+/** Normalize the optional URL fields once, at the server boundary. */
+export const normalizeFilter = (filter: TaskFilter) => ({
+  status: filter.status,
+  q: filter.q?.trim() ?? "",
+  page: Math.max(1, Math.trunc(filter.page ?? 1)),
+  pageSize: Math.min(100, Math.max(1, Math.trunc(filter.pageSize ?? DEFAULT_PAGE_SIZE))),
+});
+
 export const TaskError = Schema.Struct({ message: Schema.String });
 export type TaskError = typeof TaskError.Type;
