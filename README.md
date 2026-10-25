@@ -20,7 +20,7 @@ The domain is deliberately tiny (a task list) so the boundaries are visible; rep
 | Contracts | Effect 4.0.5, Effect RPC (`effect/rpc`), Effect Schema |
 | Client cache | Effect Atom (`effect/reactivity`) + `@effect/atom-react` 4.0.5 |
 | Forms | React Hook Form 7.91 + `@hookform/resolvers` `effectTsResolver` |
-| Data | D1 (one `tasks` table), migrations in `migrations/` |
+| Data | D1 through `@effect/sql-d1` (`D1Client` → `SqlClient`) with `SqlSchema` typed rows; migrations in `migrations/` applied by `cf` |
 | Gate | TypeScript 7 + `@effect/tsgo`, Vitest 5, `effect-scan` strict, Playwright (system Chrome) |
 
 ## How the pieces meet
@@ -81,8 +81,8 @@ The E2E asserts, in order:
 ```
 src/shared/tasks.ts        Effect Schemas: Task, CreateTaskInput, errors
 src/shared/optimistic.ts   pure reducers (tested)
-src/server/db.ts           the tiny D1 service (prepare/bind/all/first/run)
-src/server/tasks.ts        list/create/toggle/delete as Effect programs
+src/server/d1.ts           the request-scoped D1Client layer (Effect SQL)
+src/server/tasks.ts        list/create/toggle/delete as SqlSchema queries
 src/server/rpc.ts          the RPC group (the one contract)
 src/server/handlers.ts     handlers = the service functions
 src/server/tasks-run.ts    the SSR preload's Effect.runPromise (executable edge)
@@ -109,10 +109,28 @@ cf deploy                                     # builds, then deploys
 
 `cf deploy` (and `pnpm deploy`) uploads the Worker and its assets. The Worker has no cron and no auth: put Cloudflare Access in front before exposing real data.
 
+## Do you need Drizzle (or another ORM)?
+
+For this boilerplate: **no**. `@effect/sql-d1` + `SqlSchema` already gives the useful part of an ORM — a typed row schema, parameterized queries, and a composable Effect service — without a second schema or a second migration system.
+
+The trade-offs:
+
+| | Effect SQL (`@effect/sql-d1`) | Drizzle |
+| --- | --- | --- |
+| Schema source | Effect Schema (same as RPC/form) | Drizzle table definitions |
+| Type safety | `SqlSchema` encode/decode at the row boundary | inferred from the Drizzle schema |
+| Migrations | `cf d1 migrations apply` (D1-native SQL) | Drizzle Kit generates; still needs a D1 apply step |
+| Effect integration | native `SqlClient` / typed `SqlError` | wrap `db` calls manually; `@effect/sql-drizzle` is Effect v3 only as of this repo |
+| Complex joins/relations | SQL + row schemas; no query builder | ergonomic query builder/relations |
+| Weight | one adapter | ORM + kit + a second type layer |
+
+Add Drizzle when the relational query builder or migration generation is worth **one** schema owner: either make Drizzle the schema source and validate at the boundary, or keep Effect Schema and use Drizzle only as a query builder. Do not maintain both schemas independently. For a small CRUD app, the raw-SQL + `SqlSchema` path is smaller and keeps Effect's error/DI model intact.
+
 ## Notes and known edges
 
 - **`cf` beta engine warning**: `cf@1.0.0-beta.21` declares Node `^24.22`; this machine runs 24.14 and the CLI works. Pin/upgrade `cf` when you move Node.
 - **Local seed** writes the miniflare SQLite file directly because local D1 has no query endpoint (`sqlite3` required). Remote seeding is your migration/ops concern.
 - **Manual cache**: `tasksState` does not revalidate on mount; call `loadTasks()` after a mutation or from your own stale policy. This is deliberate: it makes hydration deterministic and one request path visible.
+- **SQL failures are defects**: `src/server/tasks.ts` uses `Effect.orDie` for `SqlError`; a broken statement has no meaningful recovery. Domain failures (`Task not found`, `locked`) stay typed and reach the RPC error channel.
 - **Effect style**: no `async`/`await`, `try`/`catch`, `Date.now` or `Promise.all` in `src/`; the scanner enforces it. Framework boundaries (the RPC route's native `Response`, the server function's `Effect.runPromise`) are declared with reasons in `.effect-skill.json`.
 - **Effect gate pin**: `scripts/effect/scanner.json` pins the native scanner build `6efefc824702-clean`; `pnpm check:effect` fails (does not skip) if the binary is missing or another build.

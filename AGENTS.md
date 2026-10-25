@@ -13,7 +13,7 @@ Read `README.md` first; this file is the rules for changing the code.
 - **SSR preload** is `src/server/tasks-run.ts` → `src/server/tasks-fn.ts` (a Start server function). It is the only `Effect.runPromise` in the app; it is declared in `.effect-skill.json`.
 - **Client data** goes through Effect RPC at `/api/rpc`; don't `fetch` the route directly.
 - **Server-only imports** (`cloudflare:workers`, D1) must be inside a module imported from a server-function handler (dynamic import), never at the top of a module the client also imports. `tasks-fn.ts` deliberately imports `tasks-run.ts` inside the handler.
-- **D1** is reached only through `src/server/db.ts`; keep the per-request binding and typed rows.
+- **D1** is reached only through `src/server/d1.ts` (`D1Client.layer`) and `SqlSchema` in `src/server/tasks.ts`; keep the per-request binding and typed rows. Do not add a second ORM/schema layer.
 - The cache is `tasksState` + `loadTasks`. After a mutation, call `loadTasks()`; don't add a second loader cache for the same rows.
 - Optimistic behavior is `Atom.optimistic` + `Atom.optimisticFn`; reducers live in `src/shared/optimistic.ts` and are unit-tested.
 

@@ -3,8 +3,8 @@ import { TasksRpcs } from "./rpc.ts";
 import { createTask, deleteTask, listTasks, toggleTask } from "./tasks.ts";
 
 /**
- * RPC handlers. Each one is the service function itself; the D1 layer is
- * provided by the caller (`src/routes/api/rpc.ts`) so this module holds no
+ * RPC handlers. Each one is the service function itself; the D1 client layer
+ * is provided by the caller (`src/routes/api/rpc.ts`) so this module holds no
  * request-scoped state.
  */
 export const TasksHandlers = TasksRpcs.toLayer(

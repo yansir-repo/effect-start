@@ -29,14 +29,6 @@
       "rules": [
         "EFF402"
       ]
-    },
-    {
-      "path": "package.json",
-      "owner": "D1 access",
-      "reason": "D1 is reached through the small Db service (src/server/db.ts), which takes the request's D1 binding and returns typed rows; @effect/sql-d1 is not used because this boilerplate needs the raw binding contract (prepare/bind/all/first/run) and no extra SQL client.",
-      "rules": [
-        "EFF303"
-      ]
     }
   ],
   "hostTooling": [

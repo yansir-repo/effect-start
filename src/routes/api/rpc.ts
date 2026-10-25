@@ -4,7 +4,7 @@ import { HttpRouter } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import { env } from "cloudflare:workers";
 import { TasksHandlers } from "../../server/handlers.ts";
-import { DbLive } from "../../server/db.ts";
+import { D1Live } from "../../server/d1.ts";
 import { TasksRpcs } from "../../server/rpc.ts";
 
 /**
@@ -19,7 +19,7 @@ const handle = (request: Request): Promise<Response> => {
       protocol: "http",
     }).pipe(
       Layer.provide(TasksHandlers),
-      Layer.provide(DbLive(env.DB)),
+      Layer.provide(D1Live(env.DB)),
       Layer.provide(RpcSerialization.layerJson),
     ),
     { disableLogger: true },

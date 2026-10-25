@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { env } from "cloudflare:workers";
-import { DbLive } from "./db.ts";
+import { D1Live } from "./d1.ts";
 import { listTasks } from "./tasks.ts";
 
 /**
@@ -9,4 +9,4 @@ import { listTasks } from "./tasks.ts";
  * the handler stub, never `cloudflare:workers`.
  */
 export const runGetTasks = () =>
-  Effect.runPromise(listTasks.pipe(Effect.provide(DbLive(env.DB))));
+  Effect.runPromise(listTasks.pipe(Effect.provide(D1Live(env.DB))));

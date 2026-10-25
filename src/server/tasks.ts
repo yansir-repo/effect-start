@@ -1,73 +1,133 @@
-import { Clock, DateTime, Effect } from "effect";
-import { Db, type Row } from "./db.ts";
-import type { CreateTaskInput, Task } from "../shared/tasks.ts";
+import { Clock, DateTime, Effect, Option, Schema } from "effect";
+import { SqlClient, SqlSchema } from "effect/sql";
+import { Priority, type CreateTaskInput, type Task } from "../shared/tasks.ts";
 
-const str = (row: Row, key: string): string => String(row[key] ?? "");
-const bool = (row: Row, key: string): boolean => Boolean(row[key]);
+/** The D1 row shape (snake_case); `done`/`locked` are SQLite integers. */
+const TaskRow = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  due: Schema.String,
+  priority: Priority,
+  done: Schema.Number,
+  locked: Schema.Number,
+  created_at: Schema.String,
+});
+type TaskRow = typeof TaskRow.Type;
 
-const toTask = (row: Row): Task => ({
-  id: str(row, "id"),
-  title: str(row, "title"),
-  due: str(row, "due"),
-  priority: str(row, "priority") as Task["priority"],
-  done: bool(row, "done"),
-  locked: bool(row, "locked"),
-  createdAt: str(row, "created_at"),
+const Empty = Schema.Struct({});
+const ById = Schema.Struct({ id: Schema.String });
+const Done = Schema.Struct({ id: Schema.String, done: Schema.Number });
+const NewTask = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  due: Schema.String,
+  priority: Priority,
+  created_at: Schema.String,
 });
 
-const COLUMNS = "id, title, due, priority, done, locked, created_at";
-
-export const listTasks = Effect.gen(function* () {
-  const db = yield* Db;
-  const rows = yield* db.all(`SELECT ${COLUMNS} FROM tasks ORDER BY created_at ASC`);
-  return rows.map(toTask);
+const toTask = (row: TaskRow): Task => ({
+  id: row.id,
+  title: row.title,
+  due: row.due,
+  priority: row.priority,
+  done: row.done === 1,
+  locked: row.locked === 1,
+  createdAt: row.created_at,
 });
+
+const listQuery = SqlSchema.findAll({
+  Request: Empty,
+  Result: TaskRow,
+  execute: () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      return yield* sql`SELECT id, title, due, priority, done, locked, created_at
+                        FROM tasks ORDER BY created_at ASC`;
+    }),
+});
+
+const insertQuery = SqlSchema.findOne({
+  Request: NewTask,
+  Result: TaskRow,
+  execute: (row) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      return yield* sql`INSERT INTO tasks (id, title, due, priority, done, locked, created_at)
+                        VALUES (${row.id}, ${row.title}, ${row.due}, ${row.priority}, 0, 0, ${row.created_at})
+                        RETURNING id, title, due, priority, done, locked, created_at`;
+    }),
+});
+
+const findQuery = SqlSchema.findOneOption({
+  Request: ById,
+  Result: TaskRow,
+  execute: ({ id }) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      return yield* sql`SELECT id, title, due, priority, done, locked, created_at
+                        FROM tasks WHERE id = ${id}`;
+    }),
+});
+
+const setDoneQuery = SqlSchema.findOne({
+  Request: Done,
+  Result: TaskRow,
+  execute: ({ id, done }) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      return yield* sql`UPDATE tasks SET done = ${done} WHERE id = ${id}
+                        RETURNING id, title, due, priority, done, locked, created_at`;
+    }),
+});
+
+const deleteQuery = SqlSchema.findOneOption({
+  Request: ById,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ id }) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      return yield* sql`DELETE FROM tasks WHERE id = ${id} RETURNING id`;
+    }),
+});
+
+/** A failed SQL statement is a defect: there is no meaningful recovery in the board. */
+export const listTasks = listQuery({}).pipe(
+  Effect.orDie,
+  Effect.map((rows) => rows.map(toTask)),
+);
 
 export const createTask = (input: CreateTaskInput) =>
   Effect.gen(function* () {
-    const db = yield* Db;
-    const now = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
-    const task: Task = {
+    const task: typeof NewTask.Type = {
       id: crypto.randomUUID(),
       title: input.title.trim(),
       due: input.due.toISOString(),
       priority: input.priority,
-      done: false,
-      locked: false,
-      createdAt: now,
+      created_at: DateTime.formatIso(
+        DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
+      ),
     };
-    yield* db.run(
-      `INSERT INTO tasks (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [
-        task.id,
-        task.title,
-        task.due,
-        task.priority,
-        Number(task.done),
-        Number(task.locked),
-        task.createdAt,
-      ],
-    );
-    return task;
+    const row = yield* insertQuery(task).pipe(Effect.orDie);
+    return toTask(row);
   });
 
 export const toggleTask = (id: string) =>
   Effect.gen(function* () {
-    const db = yield* Db;
-    const row = yield* db.first(`SELECT ${COLUMNS} FROM tasks WHERE id = ?`, [id]);
-    if (row === undefined) return yield* Effect.fail({ message: "Task not found" });
-    const task = toTask(row);
+    const current = yield* findQuery({ id }).pipe(Effect.orDie);
+    if (Option.isNone(current)) return yield* Effect.fail({ message: "Task not found" });
+    const task = toTask(current.value);
     if (task.locked) return yield* Effect.fail({ message: "This task is locked" });
-    const next = { ...task, done: !task.done };
-    yield* db.run("UPDATE tasks SET done = ? WHERE id = ?", [Number(next.done), id]);
-    return next;
+    const row = yield* setDoneQuery({ id, done: task.done ? 0 : 1 }).pipe(Effect.orDie);
+    return toTask(row);
   });
 
 export const deleteTask = (id: string) =>
-  Effect.gen(function* () {
-    const db = yield* Db;
-    const row = yield* db.first("SELECT id FROM tasks WHERE id = ?", [id]);
-    if (row === undefined) return yield* Effect.fail({ message: "Task not found" });
-    yield* db.run("DELETE FROM tasks WHERE id = ?", [id]);
-    return { id };
-  });
+  deleteQuery({ id }).pipe(
+    Effect.orDie,
+    Effect.flatMap((row) =>
+      Option.isNone(row)
+        ? Effect.fail({ message: "Task not found" })
+        : Effect.succeed({ id: row.value.id }),
+    ),
+  );
+
