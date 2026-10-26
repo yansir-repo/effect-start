@@ -12,6 +12,7 @@ import {
   type TaskFilter,
   type TaskPage,
 } from "../shared/tasks.ts";
+import { traced } from "./telemetry.ts";
 import { CurrentUser } from "./user.ts";
 
 /**
@@ -189,9 +190,10 @@ const owner = Effect.gen(function* () {
 });
 
 /** A failed SQL statement is a defect: there is no meaningful recovery in the board. */
-export const listTasks = (filter: TaskFilter) =>
-  Effect.gen(function* () {
-    const query = { owner: yield* owner, ...resolveQuery(filter) };
+export const listTasks = (filter: TaskFilter) => {
+  const resolved = resolveQuery(filter);
+  return Effect.gen(function* () {
+    const query = { owner: yield* owner, ...resolved };
     const rows = yield* pageQuery(query).pipe(Effect.orDie);
     // Non-empty pages carry a window count computed in the same statement.
     // An empty page still needs one count so the pager can clamp correctly.
@@ -202,11 +204,12 @@ export const listTasks = (filter: TaskFilter) =>
       page: query.page,
       pageSize: query.pageSize,
     } satisfies TaskPage;
-  });
+  }).pipe(traced("tasks.list", { page: resolved.page, pageSize: resolved.pageSize }));
+};
 
 export const listAllTasks = Effect.flatMap(owner, (owner) =>
   allQuery({ owner }).pipe(Effect.orDie),
-);
+).pipe(traced("tasks.export"));
 
 export const createTask = (input: CreateTaskInput, commandId: string) =>
   Effect.gen(function* () {
@@ -225,7 +228,7 @@ export const createTask = (input: CreateTaskInput, commandId: string) =>
     const existing = yield* byCommandQuery({ owner: user, commandId }).pipe(Effect.orDie);
     if (Option.isSome(existing)) return existing.value;
     return yield* Effect.die("CreateTask: command conflict without a row");
-  });
+  }).pipe(traced("tasks.create", { commandId }));
 
 /**
  * A CAS write that matched no row is explained by the row's current state,
@@ -268,13 +271,13 @@ export const toggleTask = (id: string, expectedVersion: number) =>
   casWrite(
     Effect.flatMap(versioned(id, expectedVersion), (key) => toggleQuery(key).pipe(Effect.orDie)),
     explainGuardedMiss(id),
-  );
+  ).pipe(traced("tasks.toggle", { taskId: id, expectedVersion }));
 
 export const deleteTask = (id: string, expectedVersion: number) =>
   casWrite(
     Effect.flatMap(versioned(id, expectedVersion), (key) => deleteQuery(key).pipe(Effect.orDie)),
     explainGuardedMiss(id),
-  );
+  ).pipe(traced("tasks.delete", { taskId: id, expectedVersion }));
 
 export const setTaskLocked = (id: string, expectedVersion: number, locked: boolean) =>
   casWrite(
@@ -282,4 +285,4 @@ export const setTaskLocked = (id: string, expectedVersion: number, locked: boole
       lockQuery({ ...key, locked: locked ? 1 : 0 }).pipe(Effect.orDie),
     ),
     explainVersionMiss(id),
-  );
+  ).pipe(traced("tasks.setLocked", { taskId: id, expectedVersion, locked }));

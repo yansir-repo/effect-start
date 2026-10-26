@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { Layer } from "effect";
+import type { Layer } from "effect";
 import type { SqlClient } from "effect/sql";
-import { D1Live } from "../d1.ts";
-import { CurrentUser, type User } from "../user.ts";
+import { requestEnvironment } from "../environment.ts";
+import type { CurrentUser, User } from "../user.ts";
 
 /**
  * Test-only: a real SQLite database with every migration applied in order, and
@@ -47,9 +47,8 @@ export const d1Over = (db: DatabaseSync): D1Database => {
   return { prepare } as unknown as D1Database;
 };
 
-/** A request's environment, as `requestLayer` builds it, over the test database. */
+/** A request's environment, the one `requestLayer` builds, over the test database. */
 export const testRequestLayer = (
   db: DatabaseSync,
   user: User,
-): Layer.Layer<SqlClient.SqlClient | CurrentUser> =>
-  Layer.mergeAll(D1Live(d1Over(db)), Layer.succeed(CurrentUser, user));
+): Layer.Layer<SqlClient.SqlClient | CurrentUser> => requestEnvironment(d1Over(db), user);

@@ -19,7 +19,16 @@ export default defineConfig(({ mode }) => {
       compatibilityDate: "2026-10-01",
       compatibilityFlags: ["nodejs_compat"],
       entrypoint: "@tanstack/react-start/server-entry",
-      observability: { enabled: true },
+      // Traces are head-sampled (production 10%, development every request);
+      // logs, where the Effect span lines and beacons are, are kept at 1.
+      // Sampling decides what is observed, never what happened: an absent
+      // span or line is not evidence that nothing failed (docs/observability.md).
+      observability: {
+        enabled: true,
+        traces: { enabled: true, headSamplingRate: production ? 0.1 : 1 },
+        logs: { enabled: true, headSamplingRate: 1 },
+        redactQueryString: true,
+      },
       env: {
         DB: bindings.d1({
           name: "effect-start-db",

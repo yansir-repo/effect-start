@@ -1,23 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { receiveBeacon } from "../../server/beacon.ts";
 
 /**
- * Browser telemetry sink. This is intentionally a log boundary, not a database:
- * connect your APM/Sentry/OTel exporter here. The body is capped and never
- * echoed back.
+ * Browser telemetry sink (`src/server/beacon.ts`). Connect an APM/OTel
+ * exporter there; this route only hands it the request.
  */
 export const Route = createFileRoute("/api/telemetry")({
   server: {
     handlers: {
       POST: ({ request }) =>
-        request.text().then((body) => {
-          if (body.length <= 4_096) {
-            console.log(`telemetry ${body}`);
-          }
-          return new Response(null, {
-            status: 204,
-            headers: { "cache-control": "no-store" },
-          });
-        }),
+        receiveBeacon(request).then(
+          (status) => new Response(null, { status, headers: { "cache-control": "no-store" } }),
+        ),
     },
   },
 });

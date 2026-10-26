@@ -76,7 +76,9 @@ export default defineConfig({
         cloudflare({ viteEnvironment: { name: "ssr" } }),
         clientBoundary(),
       ],
-  test: { include: ["src/**/*.test.ts"], environment: "node" },
+  // Every request environment logs its spans (`src/server/telemetry.ts`);
+  // a passing test's console is noise, a failing one's is evidence.
+  test: { include: ["src/**/*.test.ts"], environment: "node", silent: "passed-only" },
   fmt: {
     ignorePatterns: [
       "docs/**",
@@ -115,6 +117,8 @@ export default defineConfig({
       "db:seed": { command: "node scripts/db-local.mjs seed", cache: false },
       // Against a running `vp run dev` (or BASE_URL); not part of the gate.
       e2e: { command: "node scripts/e2e.mjs", cache: false },
+      // Read-only Workers Observability query (docs/observability.md); not part of the gate.
+      observe: { command: "node scripts/observe.mjs", cache: false },
       "pre-commit": { command: "vp staged", cache: false },
       // A push is gated by exactly what `verify` checks: every judgment, the
       // build (and its client-bundle boundary check), the local-only scanner,

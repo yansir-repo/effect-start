@@ -1,19 +1,20 @@
-import { Effect, Layer, type Exit } from "effect";
+import { Effect, type Exit, type Layer } from "effect";
 import type { SqlClient } from "effect/sql";
 import { env } from "cloudflare:workers";
 import type { TaskFilter, TaskPage } from "../shared/tasks.ts";
 import { requireUser, type AccessDenied } from "./access.ts";
-import { D1Live } from "./d1.ts";
+import { requestEnvironment } from "./environment.ts";
 import { listAllTasks, listTasks } from "./tasks.ts";
-import { CurrentUser, type User } from "./user.ts";
+import type { CurrentUser, User } from "./user.ts";
 
 /**
- * What every request's Effect program runs in: this request's D1 binding and
- * its verified user. The RPC route, the SSR preload and the CSV route all use
- * it, so "a request's environment" is defined once.
+ * What every request's Effect program runs in: this request's D1 binding, its
+ * verified user and the span logger (`requestEnvironment`). The RPC route, the
+ * SSR preload and the CSV route all use it, so "a request's environment" is
+ * defined once, and every span in it reaches the same tracer.
  */
 export const requestLayer = (user: User): Layer.Layer<SqlClient.SqlClient | CurrentUser> =>
-  Layer.mergeAll(D1Live(env.DB), Layer.succeed(CurrentUser, user));
+  requestEnvironment(env.DB, user);
 
 /**
  * The executable edge: the one place in the Worker where an Effect program

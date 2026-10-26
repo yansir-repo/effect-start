@@ -1,28 +1,58 @@
+import { Option, Schema } from "effect";
 import { onCLS, onFCP, onINP, onLCP, onTTFB, type Metric } from "web-vitals";
+import {
+  BEACON_LIMIT_BYTES,
+  CLOSED,
+  ErrorName,
+  TelemetryBeacon,
+  type TelemetryEvent,
+} from "../shared/telemetry.ts";
 
-const LIMIT = 4_096;
+/**
+ * Browser telemetry: Web Vitals and uncaught errors/rejections, encoded
+ * through `TelemetryEvent` (`src/shared/telemetry.ts`), the schema the route
+ * decodes with. An error reports its class and its script position, never
+ * its message or the rejection's text: either can quote a task title.
+ */
 
-const send = (payload: Record<string, unknown>): void => {
-  if (typeof navigator === "undefined" || typeof navigator.sendBeacon !== "function") {
-    return;
-  }
-  const body = JSON.stringify({
-    ...payload,
-    path: typeof location === "undefined" ? undefined : location.pathname,
-  });
-  if (body.length > LIMIT) return;
-  navigator.sendBeacon("/api/telemetry", new Blob([body], { type: "application/json" }));
+const encode = Schema.encodeUnknownOption(TelemetryBeacon);
+const isErrorName = Schema.is(ErrorName);
+
+const send = (event: TelemetryEvent): void => {
+  if (typeof navigator === "undefined" || typeof navigator.sendBeacon !== "function") return;
+  const body = encode(event, CLOSED);
+  if (Option.isNone(body)) return;
+  const blob = new Blob([body.value], { type: "application/json" });
+  if (blob.size > BEACON_LIMIT_BYTES) return;
+  navigator.sendBeacon("/api/telemetry", blob);
 };
 
-const vital = (metric: Metric): void => {
+const path = () => location.pathname;
+
+/** A class name, or the value's `typeof` for a thrown non-Error. */
+const nameOf = (value: unknown): string => {
+  const name = value instanceof Error ? value.name : typeof value;
+  return isErrorName(name) ? name : "Error";
+};
+
+/**
+ * The script's pathname only: a query can carry tokens, an origin is not ours
+ * to report. An opaque URL (`blob:`, `data:`) has no path: "".
+ */
+const scriptPath = (filename: string): string => {
+  const pathname = URL.parse(filename)?.pathname ?? "";
+  return pathname.startsWith("/") ? pathname : "";
+};
+
+const vital = (metric: Metric): void =>
   send({
-    kind: "vital",
-    id: metric.id,
+    _tag: "vital",
     name: metric.name,
+    id: metric.id,
     value: metric.value,
     rating: metric.rating,
+    path: path(),
   });
-};
 
 /** Browser-only: Web Vitals plus uncaught errors/rejections to the log route. */
 export const initTelemetry = (): void => {
@@ -32,17 +62,15 @@ export const initTelemetry = (): void => {
   }
   window.addEventListener("error", (event) => {
     send({
-      kind: "error",
-      message: String(event.message).slice(0, 500),
-      source: String(event.filename).slice(0, 300),
+      _tag: "error",
+      name: nameOf(event.error),
+      source: scriptPath(event.filename),
       line: event.lineno,
       column: event.colno,
+      path: path(),
     });
   });
   window.addEventListener("unhandledrejection", (event) => {
-    send({
-      kind: "rejection",
-      message: String(event.reason).slice(0, 500),
-    });
+    send({ _tag: "rejection", name: nameOf(event.reason), path: path() });
   });
 };

@@ -12,7 +12,7 @@ A small, verified boilerplate for **TanStack Start (SSR) + Effect** on **Cloudfl
 - **lock / unlock** per task (`SetTaskLocked`): a locked task refuses toggle and delete, in the UI and on the server
 - **RPC contract snapshot** (`docs/rpc-contract.json`/`.md`) and a server/client boundary gate
 - **window-count pagination**, cross-tab invalidation, optimistic totals, and a two-step delete
-- **CSP, provenance-based CSRF, timeout hardening**, Web Vitals + client-error telemetry, and a CI E2E job
+- **CSP, provenance-based CSRF, timeout hardening**, payload-free telemetry (server spans + Web Vitals/client-error beacons, one key list; `docs/observability.md`), and a CI E2E job
 - **Cloudflare Access** authentication and **per-owner rows** (no cross-user reads or writes)
 - **URL-driven search/filter/pagination** via TanStack Router + Effect Schema, server-side in D1
 - **TanStack Table + Virtual** on a selective-SSR (`ssr: "data-only"`) route
@@ -195,9 +195,13 @@ src/web/telemetry.ts       Web Vitals + uncaught error beacons
 src/web/TaskBoard.tsx      RHF form, optimistic list/table, one track() for every write
 src/routes/index.tsx       SSR list page; search validation + loader
 src/routes/table.tsx       ssr: "data-only" table page
-src/routes/api/rpc.ts      Effect RPC web handler (per-request runtime: D1 + context.user)
+src/routes/api/rpc.ts      Effect RPC route (per-request runtime: D1 + context.user)
+src/server/rpc-server.ts   the RPC web handler over a request environment (route and tests)
+src/server/environment.ts  requestEnvironment: D1 + CurrentUser + span logger
 src/routes/api/export.ts   CSV server route
-src/routes/api/telemetry.ts browser telemetry log boundary
+src/routes/api/telemetry.ts browser telemetry route -> src/server/beacon.ts (schema-decoded log)
+src/shared/telemetry.ts    the telemetry list: beacon schema, span attribute keys, operator projection
+src/server/telemetry.ts    Effect Tracer that logs each ended span (outcome, ids, allowlisted attributes)
 docs/rpc-contract.*        generated RPC snapshot + Markdown
 migrations/                D1 schema + owner + CAS + owner-required migrations + seed
 scripts/check-contract.mjs RPC snapshot gate
@@ -286,7 +290,7 @@ For this boilerplate, all access goes through one `D1Client` per request: no ses
 - **Delete is confirmed** in an `AlertDialog` (Delete → Delete/Keep). The E2E exercises both the optimistic removal and the stale-version rollback through it.
 - **CSP + CSRF**: HTTPS responses get a broad CSP (Start currently needs `'unsafe-inline'` for its inline boot scripts — not a nonce policy). CSRF is checked by provenance (`createCsrfMiddleware`): server-function calls and unsafe-method requests must be `Sec-Fetch-Site: same-origin` (or carry a same-origin `Origin`/`Referer`), else 403. Requests with none of those headers are machine clients (service token) and still need Access. The residual gap is a legacy browser that sends neither Fetch Metadata nor `Origin` on a cross-site POST; there the Access cookie's SameSite setting is the defence. (The earlier `pk_csrf` double-submit cookie was `SameSite=Strict` and only checked when present, so it was skipped in exactly the cross-site case.)
 - **Timeout**: the browser RPC fetch aborts after 15 seconds via `AbortSignal.timeout`; offline/slow networks surface as a normal typed failure.
-- **Telemetry**: Web Vitals, uncaught errors and unhandled rejections are beacons to `/api/telemetry`, which logs a capped body. It is a hook for APM/Sentry, not durable storage.
+- **Telemetry**: Web Vitals, uncaught errors (class + script position, never the message) and unhandled rejections are `TelemetryEvent` beacons to `/api/telemetry`, which decodes them and logs the decoded value; every Effect span in a request is one structured log line with its outcome tag. One key list bounds both, and `vp run observe` reads only it. It is a hook for an exporter, not durable storage (`docs/observability.md`).
 - **ARIA snapshot vs pixels**: the E2E gates a platform-stable ARIA snapshot of the form; pixel screenshots are intentionally not used because font/subpixel baselines differ across CI OSes. Full UI translation is also out of scope: locale/date formatting and `lang` are centralized, copy is still English.
 - **`cf` beta engine warning**: `cf@1.0.0-beta.21` declares Node `^24.22`; this machine runs 24.14 and the CLI works. Pin/upgrade `cf` when you move Node.
 - **Local seed** writes the miniflare SQLite file directly because local D1 has no query endpoint (`sqlite3` required). Remote seeding is your migration/ops concern.
