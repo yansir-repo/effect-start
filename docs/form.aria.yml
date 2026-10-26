@@ -1,0 +1,12 @@
+- heading "New task" [level=2]
+- text: Title
+- textbox "Title":
+  - /placeholder: Ship the boilerplate
+- text: Due
+- textbox "Due": 2026-12-31
+- text: Priority
+- combobox "Priority":
+  - option "Low"
+  - option "Medium" [selected]
+  - option "High"
+- button "Add task"

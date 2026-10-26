@@ -33,6 +33,7 @@ import {
   reloadForAuth,
 } from "./errors.ts";
 import { matchesTaskFilter } from "../shared/filter.ts";
+import { notifyTasksChanged, subscribeTasksChanged } from "./tasks-channel.ts";
 import { TaskFilters } from "./TaskFilters.tsx";
 import { TaskTable } from "./TaskTable.tsx";
 import { formatDue, priorityLabel } from "./format.ts";
@@ -65,6 +66,9 @@ export function TaskBoard({
   const result = useAtomValue(optimisticTasks);
   const total = useAtomValue(totalState);
   const load = useAtomSet(loadTasks, { mode: "promiseExit" });
+  const setTotal = useAtomSet(totalState);
+  const adjustTotal = (delta: number): void =>
+    setTotal((value) => Math.max(0, value + delta));
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -98,6 +102,7 @@ export function TaskBoard({
     }
   }, [filter, navigate, page, pages, to]);
 
+  const reloadRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const reload = (): Promise<void> => {
     setNotice(null);
     setRefreshing(true);
@@ -115,6 +120,15 @@ export function TaskBoard({
     });
   };
 
+  reloadRef.current = reload;
+  useEffect(
+    () =>
+      subscribeTasksChanged(() => {
+        void reloadRef.current();
+      }),
+    [],
+  );
+
   return (
     <main className="page">
       <section className="intro">
@@ -129,6 +143,7 @@ export function TaskBoard({
 
       <CreateTaskForm
         filter={filter}
+        onAdjustTotal={adjustTotal}
         onError={setError}
         onNotice={setNotice}
         onReload={reload}
@@ -201,6 +216,7 @@ export function TaskBoard({
               <TaskRow
                 key={task.id}
                 task={task}
+                onAdjustTotal={adjustTotal}
                 onDeleted={() => listRef.current?.focus()}
                 onError={setError}
                 onReload={reload}
@@ -215,15 +231,18 @@ export function TaskBoard({
 
 function TaskRow({
   task,
+  onAdjustTotal,
   onError,
   onReload,
   onDeleted,
 }: {
   readonly task: Task;
+  readonly onAdjustTotal: (delta: number) => void;
   readonly onError: (message: string | null) => void;
   readonly onReload: () => Promise<void>;
   readonly onDeleted: () => void;
 }) {
+  const [confirming, setConfirming] = useState(false);
   const toggle = useAtomSet(toggleTask, { mode: "promiseExit" });
   const remove = useAtomSet(deleteTaskOptimistic, { mode: "promiseExit" });
   const pending = task.id.startsWith("tmp:");
@@ -245,16 +264,21 @@ function TaskRow({
         }
         return;
       }
-      return onReload();
+      return onReload().then(() => {
+        notifyTasksChanged();
+      });
     });
   };
 
   const onDelete = (): Promise<void> => {
     onError(null);
+    onAdjustTotal(-1);
     return remove({
       payload: { id: task.id, expectedVersion: task.version },
     }).then((exit) => {
       if (Exit.isFailure(exit)) {
+        onAdjustTotal(1);
+        setConfirming(false);
         if (isUnauthorized(exit.cause)) {
           reloadForAuth();
           return;
@@ -269,7 +293,10 @@ function TaskRow({
         }
         return;
       }
-      return onReload().then(() => onDeleted());
+      return onReload().then(() => {
+        notifyTasksChanged();
+        onDeleted();
+      });
     });
   };
 
@@ -296,27 +323,53 @@ function TaskRow({
           {pending ? " · saving…" : ""}
         </span>
       </div>
-      <button
-        type="button"
-        className="ghost danger"
-        aria-label={`Delete ${task.title}`}
-        data-testid={`delete-${task.id}`}
-        disabled={pending}
-        onClick={() => void onDelete()}
-      >
-        Delete
-      </button>
+      {confirming ? (
+        <span className="confirm-actions">
+          <button
+            type="button"
+            className="ghost danger"
+            aria-label={`Confirm delete ${task.title}`}
+            data-testid={`confirm-delete-${task.id}`}
+            disabled={pending}
+            onClick={() => void onDelete()}
+          >
+            Confirm
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            data-testid={`cancel-delete-${task.id}`}
+            disabled={pending}
+            onClick={() => setConfirming(false)}
+          >
+            Cancel
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="ghost danger"
+          aria-label={`Delete ${task.title}`}
+          data-testid={`delete-${task.id}`}
+          disabled={pending}
+          onClick={() => setConfirming(true)}
+        >
+          Delete
+        </button>
+      )}
     </li>
   );
 }
 
 function CreateTaskForm({
   filter,
+  onAdjustTotal,
   onError,
   onNotice,
   onReload,
 }: {
   readonly filter: TaskFilter;
+  readonly onAdjustTotal: (delta: number) => void;
   readonly onError: (message: string | null) => void;
   readonly onNotice: (message: string | null) => void;
   readonly onReload: () => Promise<void>;
@@ -337,12 +390,15 @@ function CreateTaskForm({
     const previous = form.getValues();
     onError(null);
     onNotice(null);
+    const matches = matchesTaskFilter({ title: values.title, done: false }, filter);
+    if (matches) onAdjustTotal(1);
     form.reset(DEFAULTS);
     return create({
       payload: { input: values, commandId: crypto.randomUUID() },
     })
       .then((exit) => {
         if (Exit.isFailure(exit)) {
+          if (matches) onAdjustTotal(-1);
           if (isUnauthorized(exit.cause)) {
             reloadForAuth();
             return;
@@ -353,6 +409,7 @@ function CreateTaskForm({
           return;
         }
         return onReload().then(() => {
+          notifyTasksChanged();
           if (!matchesTaskFilter(exit.value, filter)) {
             onNotice("Task created, but it is hidden by the current filter.");
           }

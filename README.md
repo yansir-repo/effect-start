@@ -10,6 +10,8 @@ A small, verified boilerplate for **TanStack Start (SSR) + Effect** on **Cloudfl
 - **optimistic create / toggle / delete with rollback** (`Atom.optimistic` + `Atom.optimisticFn`)
 - **idempotent create + compare-and-swap writes** (`commandId`, `version`), with typed `TaskConflict` / `TaskLocked` / `TaskNotFound`
 - **RPC contract snapshot** (`docs/rpc-contract.json`/`.md`) and a server/client boundary gate
+- **window-count pagination**, cross-tab invalidation, optimistic totals, and a two-step delete
+- **CSP/CSRF/timeout hardening**, Web Vitals + client-error telemetry, and a CI E2E job
 - **Cloudflare Access** authentication and **per-owner rows** (no cross-user reads or writes)
 - **URL-driven search/filter/pagination** via TanStack Router + Effect Schema, server-side in D1
 - **TanStack Table + Virtual** on a selective-SSR (`ssr: "data-only"`) route
@@ -64,7 +66,8 @@ Then, in another shell:
 
 ```bash
 pnpm smoke                        # RPC CRUD + idempotent create + stale-version conflict
-pnpm e2e                          # real Chrome: SSR, hydration, filters, table, optimistic, rollback
+pnpm e2e                          # real Chrome: 19 checks (SSR, hydration, filters, table, a11y, mobile, multi-tab)
+UPDATE_ARIA=1 pnpm e2e            # intentionally update docs/form.aria.yml
 # Deployed: BASE_URL=https://effect-start.yansir.workers.dev pnpm e2e
 # (reads CF_ACCESS_CLIENT_ID/SECRET from the gitignored .dev.vars)
 ```
@@ -75,31 +78,37 @@ pnpm e2e                          # real Chrome: SSR, hydration, filters, table,
 
 ```bash
 pnpm typecheck                    # cf workers types (generated Env) + tsc 7.0.2+effect-tsgo
-pnpm test                         # 16 unit tests (schema, reducers, CSV, filters, 401)
+pnpm test                         # 17 unit tests (schema, reducers, CSV, filters, dates, 401)
 pnpm check:effect                 # effect-scan strict: 0 errors, 0 warnings
 pnpm check:contract               # RPC wire snapshot matches docs/rpc-contract.json
 pnpm check:boundaries             # server-only imports / Effect.run* allowed only at edges
 pnpm build                        # Vite/Cloudflare build
 cf deploy --dry-run               # validates the Worker + D1 binding, no upload
-pnpm verify                       # all of the above in one command
+pnpm verify:ci                    # CI gate: typecheck + tests + contract + boundaries + build
+pnpm verify                       # all of the above + effect-scan + deploy dry-run
 ```
 
 The E2E asserts, in order:
 
 1. **SSR** — a JavaScript-disabled browser receives the task titles in the HTML.
 2. **Hydration** — the JS page mounts with **0** `/api/rpc` requests.
-3. **Form validation** — an empty title shows the Effect Schema error and sends no RPC.
-4. **Optimistic create** — the provisional row appears and the input clears before the delayed `CreateTask`; the server row replaces it and `ListTasks` refetches.
-5. **Optimistic toggle** — the checkbox flips before the delayed server response and stays.
-6. **Toggle rollback** — a locked task flips immediately, the server refuses it, the checkbox returns and the error shows.
-7. **Optimistic delete** — the row disappears before the delayed `DeleteTask`, and `ListTasks` refetches.
-8. **Delete rollback** — deleting a locked row removes it immediately, then the server refuses and the row returns.
-9. **Search** — Pacer debounces the text box, the URL carries `q`, and the server filter narrows the page.
-10. **Pagination** — `?pageSize=1&page=2` renders the second page from D1.
-11. **Pagination clamp** — `?page=99` lands on the last page instead of an empty page.
-12. **Table** — `/table` renders TanStack Table + Virtual rows.
-13. **Selective SSR** — no-JS `/table` does **not** contain the table; the component is client-only, the data is server-loaded.
-14. **Server route** — `/api/export` returns the authenticated user's CSV.
+3. **ARIA snapshot** — the form's DOM/ARIA structure matches `docs/form.aria.yml`.
+4. **Form validation** — an empty title shows the Effect Schema error and sends no RPC.
+5. **Optimistic create** — the provisional row and total appear before the delayed `CreateTask`; the server row replaces it and `ListTasks` refetches.
+6. **Optimistic toggle** — the checkbox flips before the delayed server response and stays.
+7. **Toggle rollback** — a locked task flips immediately, the server refuses it, the checkbox returns and the error shows.
+8. **Optimistic delete** — the row disappears before the delayed `DeleteTask`, and `ListTasks` refetches.
+9. **Delete rollback** — deleting a locked row removes it immediately, then the server refuses and the row returns.
+10. **Search** — Pacer debounces the text box, the URL carries `q`, and the server filter narrows the page.
+11. **Pagination** — `?pageSize=1&page=2` renders the second page from D1.
+12. **Pagination clamp** — `?page=99` lands on the last page instead of an empty page.
+13. **Table** — `/table` renders TanStack Table + Virtual rows.
+14. **Selective SSR** — no-JS `/table` does **not** contain the table; the component is client-only, the data is server-loaded.
+15. **Server route** — `/api/export` returns the authenticated user's CSV.
+16. **Telemetry** — `/api/telemetry` accepts a capped beacon and returns 204.
+17. **Axe** — no critical WCAG A/AA violations.
+18. **Mobile** — a 390px viewport has no horizontal overflow.
+19. **Multi-tab** — a second tab reloads after the first tab's mutation.
 
 `pnpm smoke` additionally covers the write invariants: the same `commandId` returns the same row, a stale `expectedVersion` yields `TaskConflict`, and `seed-locked` yields `TaskLocked`.
 
@@ -120,6 +129,7 @@ src/shared/tasks.ts        Effect Schemas: Task, CreateTaskCommand, TaskFilter, 
 src/shared/optimistic.ts   pure reducers (tested)
 src/shared/filter.ts       client-side filter predicate for provisional rows
 src/shared/csv.ts          CSV cell escaping + formula neutralization (tested)
+src/shared/locale.ts       locale/date formatting (UTC contract)
 src/server/access.ts       Access JWT -> User (local dev -> dev@local)
 src/server/user.ts         CurrentUser service + User type
 src/server/d1.ts           the request-scoped D1Client layer (Effect SQL)
@@ -133,15 +143,19 @@ src/start.ts               request middleware: log + Access gate
 src/web/api.ts             AtomRpc client, tasksState/totalState, loadTasks(filter), optimistic writes
 src/web/TaskFilters.tsx    URL filters, Pacer-debounced search, pager
 src/web/TaskTable.tsx      TanStack Table + Virtual
+src/web/tasks-channel.ts   BroadcastChannel invalidation
+src/web/telemetry.ts       Web Vitals + uncaught error beacons
 src/web/TaskBoard.tsx      RHF form, optimistic list/table, explicit reload after mutations
 src/routes/index.tsx       SSR list page; search validation + loader
 src/routes/table.tsx       ssr: "data-only" table page
 src/routes/api/rpc.ts      Effect RPC web handler (per-request D1 + user layers)
 src/routes/api/export.ts   CSV server route
+src/routes/api/telemetry.ts browser telemetry log boundary
 docs/rpc-contract.*        generated RPC snapshot + Markdown
 migrations/                D1 schema + owner + CAS migrations + seed
 scripts/check-contract.mjs RPC snapshot gate
 scripts/check-boundaries.mjs server/client boundary gate
+.github/workflows/verify.yml static + local E2E CI
 scripts/                   db-local, access-env, RPC smoke, Playwright E2E, effect gate
 ```
 
@@ -217,6 +231,13 @@ For this boilerplate, all access goes through one `D1Client` per request: no ses
 - **Local auth is explicit**: `DEV_AUTH` is `"1"` only in the development config and `"0"` in production; `requireUser` also requires a local hostname. There is no production default bypass.
 - **Response hardening**: request middleware sets `Cache-Control: private, no-store`, `nosniff`, `Referrer-Policy`, `X-Frame-Options`, a framing CSP, and HSTS on HTTPS. RPC POSTs with a cross-origin `Origin` get a 403.
 - **CSV export** neutralizes cells starting with `= + - @`, tab or CR and quotes CR/LF, so spreadsheet formula injection cannot ride a task title.
+- **Pagination total** comes from `COUNT(*) OVER()` in the same non-empty page query; a truly empty page falls back to one count so the client can clamp.
+- **Cross-tab invalidation** uses a singleton `BroadcastChannel`; a tab does not receive its own post. Optimistic create/delete adjust `totalState` immediately and restore it on failure.
+- **Delete is two-step** (Delete → Confirm/Cancel). The E2E exercises both the optimistic removal and the locked-row rollback through the confirm button.
+- **CSP + CSRF**: HTTPS responses get a broad CSP (Start currently needs `'unsafe-inline'` for its inline boot scripts — not a nonce policy), and cookie-authenticated browser RPC needs the `pk_csrf` double-submit token. Machine clients with a service token and no cookie skip CSRF.
+- **Timeout**: the browser RPC fetch aborts after 15 seconds via `AbortSignal.timeout`; offline/slow networks surface as a normal typed failure.
+- **Telemetry**: Web Vitals, uncaught errors and unhandled rejections are beacons to `/api/telemetry`, which logs a capped body. It is a hook for APM/Sentry, not durable storage.
+- **ARIA snapshot vs pixels**: the E2E gates a platform-stable ARIA snapshot of the form; pixel screenshots are intentionally not used because font/subpixel baselines differ across CI OSes. Full UI translation is also out of scope: locale/date formatting and `lang` are centralized, copy is still English.
 - **`cf` beta engine warning**: `cf@1.0.0-beta.21` declares Node `^24.22`; this machine runs 24.14 and the CLI works. Pin/upgrade `cf` when you move Node.
 - **Local seed** writes the miniflare SQLite file directly because local D1 has no query endpoint (`sqlite3` required). Remote seeding is your migration/ops concern.
 - **Manual cache**: `tasksState` does not revalidate on mount; call `loadTasks(filter)` after a mutation or from your own stale policy. This is deliberate: it makes hydration deterministic and one request path visible. Optimistic create rows use a `tmp:` id and are disabled for further actions until the reload replaces them. The cache holds the current URL page; changing filters replaces it rather than keeping one cache per filter.

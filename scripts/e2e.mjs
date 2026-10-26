@@ -12,6 +12,7 @@ import fs from "node:fs";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { RpcClient, RpcSerialization } from "effect/rpc";
+import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright-core";
 import { TasksRpcs } from "../src/server/rpc.ts";
 import { accessHeaders } from "./access-env.mjs";
@@ -78,6 +79,7 @@ assert.ok(
   "seed-locked is required for the rollback tests; run db:seed",
 );
 const lockedTitle = initial.tasks.find((task) => task.id === "seed-locked").title;
+const initialTotal = initial.total;
 
 const browser = await chromium.launch({ executablePath: chrome, headless: true });
 const context = await browser.newContext({ extraHTTPHeaders: access });
@@ -114,6 +116,21 @@ assert.equal(
 );
 console.log("PASS hydration: 0 RPC requests on mount");
 
+// A platform-stable DOM/ARIA snapshot of the form (pixel screenshots are
+// intentionally not used: fonts and subpixel rendering differ across CI OSes).
+const ariaSnapshot = await page.locator("form.card.form").ariaSnapshot();
+const ariaPath = new URL("../docs/form.aria.yml", import.meta.url);
+if (process.env.UPDATE_ARIA === "1") {
+  fs.writeFileSync(ariaPath, ariaSnapshot);
+} else {
+  assert.equal(
+    ariaSnapshot.trim(),
+    fs.readFileSync(ariaPath, "utf8").trim(),
+    "the form ARIA snapshot changed; review it, then run UPDATE_ARIA=1 pnpm e2e",
+  );
+}
+console.log("PASS aria snapshot: form structure");
+
 // 3. Validation never reaches the RPC.
 await page.fill('[data-testid="title"]', "");
 await page.click('[data-testid="create-submit"]');
@@ -144,6 +161,11 @@ assert.equal(
   await page.inputValue('[data-testid="title"]'),
   "",
   "the form must clear with the optimistic row, not after the reload",
+);
+assert.equal(
+  Number(await page.locator('[data-testid="task-count"]').innerText()),
+  initialTotal + 1,
+  "the total must increment with the optimistic row",
 );
 await page.waitForTimeout(2_500);
 assert.equal(
@@ -185,8 +207,8 @@ assert.equal(
 console.log("PASS optimistic rollback: locked task reverts");
 
 // 7. Optimistic delete.
-const deleteButton = createdRow.locator("button");
-await deleteButton.click();
+await createdRow.locator('[data-testid^="delete-"]').click();
+await page.locator('[data-testid^="confirm-delete-"]').click();
 await page.waitForTimeout(120);
 assert.equal(
   await page.locator('[data-testid="task-title"]', { hasText: title }).count(),
@@ -205,6 +227,7 @@ console.log("PASS optimistic delete + ListTasks invalidation");
 
 // 8. Delete rollback on a locked row.
 await page.click('[data-testid="delete-seed-locked"]');
+await page.click('[data-testid="confirm-delete-seed-locked"]');
 await page.waitForTimeout(120);
 assert.equal(
   await page.locator('[data-testid="task-seed-locked"]').count(),
@@ -279,6 +302,66 @@ const csv = await exported.text();
 assert.match(csv, /^id,title,due,priority,done,locked,createdAt/m);
 assert.ok(csv.includes(lockedTitle), "the CSV must contain the user's rows");
 console.log("PASS server route: /api/export CSV");
+
+// 14. The telemetry sink accepts a capped beacon payload.
+const telemetry = await fetch(`${base}/api/telemetry`, {
+  method: "POST",
+  headers: { ...access, "content-type": "application/json" },
+  body: JSON.stringify({ kind: "e2e" }),
+});
+assert.equal(telemetry.status, 204);
+console.log("PASS telemetry: 204");
+
+// 15. Browser accessibility gate (critical violations).
+const a11y = await new AxeBuilder({ page })
+  .withTags(["wcag2a", "wcag2aa"])
+  .analyze();
+const critical = a11y.violations.filter(
+  (violation) => violation.impact === "critical",
+);
+assert.deepEqual(
+  critical.map((violation) => violation.id),
+  [],
+  `critical a11y violations: ${JSON.stringify(critical, null, 2)}`,
+);
+console.log(`PASS a11y: ${a11y.violations.length} non-critical violation(s)`);
+
+// 16. A narrow viewport must not create horizontal overflow.
+const mobile = await browser.newContext({
+  viewport: { width: 390, height: 844 },
+  extraHTTPHeaders: access,
+});
+const mobilePage = await mobile.newPage();
+await mobilePage.goto(base, { waitUntil: "networkidle" });
+await mobilePage.locator('[data-testid="title"]').waitFor();
+assert.equal(
+  await mobilePage.evaluate(
+    () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+  ),
+  true,
+  "390px viewport must not overflow horizontally",
+);
+await mobile.close();
+console.log("PASS mobile: 390px viewport, no horizontal overflow");
+
+// 17. A second tab reloads after the first tab's mutation.
+await page.goto(base, { waitUntil: "networkidle" });
+const syncPage = await context.newPage();
+await syncPage.goto(base, { waitUntil: "networkidle" });
+await syncPage
+  .locator('[data-testid="task-title"]', { hasText: lockedTitle })
+  .waitFor({ timeout: 10_000 });
+const syncTitle = `E2E Sync ${Date.now()}`;
+await page.fill('[data-testid="title"]', syncTitle);
+await page.click('[data-testid="create-submit"]');
+await page
+  .locator('[data-testid="task-title"]', { hasText: syncTitle })
+  .waitFor({ timeout: 10_000 });
+await syncPage
+  .locator('[data-testid="task-title"]', { hasText: syncTitle })
+  .waitFor({ timeout: 15_000 });
+console.log("PASS multi-tab: BroadcastChannel invalidation");
+await syncPage.close();
 
 assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join("\n")}`);
 await browser.close();

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import {
   HeadContent,
   Link,
@@ -7,6 +7,7 @@ import {
   createRootRoute,
 } from "@tanstack/react-router";
 import appCss from "../app.css?url";
+import { LOCALE } from "../shared/locale.ts";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -32,8 +33,11 @@ export const Route = createRootRoute({
 });
 
 function RootDocument(): ReactNode {
+  useEffect(() => {
+    void import("../web/telemetry.ts").then((module) => module.initTelemetry());
+  }, []);
   return (
-    <html lang="en">
+    <html lang={LOCALE}>
       <head>
         <HeadContent />
       </head>

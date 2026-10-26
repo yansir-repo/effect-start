@@ -1,5 +1,5 @@
 import { Effect, Layer, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { AsyncResult, Atom, AtomRpc } from "effect/reactivity";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { TasksRpcs } from "../server/rpc.ts";
@@ -11,11 +11,39 @@ import {
   type TaskPage,
 } from "../shared/tasks.ts";
 
+/** Abort a hung RPC after 15s; offline/slow networks surface as a normal error. */
+const fetchWithTimeout: typeof globalThis.fetch = (input, init) => {
+  const timeout = AbortSignal.timeout(15_000);
+  const signal =
+    init?.signal === null || init?.signal === undefined
+      ? timeout
+      : AbortSignal.any([init.signal, timeout]);
+  return globalThis.fetch(input, { ...init, signal });
+};
+
+const csrfToken = (): string | undefined => {
+  if (typeof document === "undefined") return undefined;
+  const match = /(?:^|;\s*)pk_csrf=([^;]+)/.exec(document.cookie);
+  return match?.[1];
+};
+
 /** The browser's typed RPC client. */
 export class Api extends AtomRpc.Service<Api>()("Api", {
   group: TasksRpcs,
-  protocol: RpcClient.layerProtocolHttp({ url: "/api/rpc" }).pipe(
-    Layer.provide(FetchHttpClient.layer),
+  protocol: RpcClient.layerProtocolHttp({
+    url: "/api/rpc",
+    transformClient: (client) => {
+      const token = csrfToken();
+      return token === undefined
+        ? client
+        : HttpClient.mapRequest(client, HttpClientRequest.setHeader("x-csrf-token", token));
+    },
+  }).pipe(
+    Layer.provide(
+      FetchHttpClient.layer.pipe(
+        Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetchWithTimeout)),
+      ),
+    ),
     Layer.provide(RpcSerialization.layerJson),
   ),
 }) {}

@@ -25,6 +25,10 @@ const TaskRow = Schema.Struct({
 });
 type TaskRow = typeof TaskRow.Type;
 
+/** A page row carries the window count, so rows and total share one snapshot. */
+const PageRow = Schema.Struct({ ...TaskRow.fields, total: Schema.Number });
+type PageRow = typeof PageRow.Type;
+
 const ById = Schema.Struct({ id: Schema.String, owner: Schema.String });
 const ByCommand = Schema.Struct({
   owner: Schema.String,
@@ -72,7 +76,7 @@ const toTask = (row: TaskRow): Task => ({
 
 const pageQuery = SqlSchema.findAll({
   Request: TaskQuery,
-  Result: TaskRow,
+  Result: PageRow,
   execute: (query) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -83,7 +87,8 @@ const pageQuery = SqlSchema.findAll({
         parts.push(sql`title LIKE ${`%${query.q}%`}`);
       }
       const where = sql.and(parts);
-      return yield* sql`SELECT id, title, due, priority, done, locked, version, created_at
+      return yield* sql`SELECT id, title, due, priority, done, locked, version, created_at,
+                               COUNT(*) OVER() AS total
                         FROM tasks WHERE ${where}
                         ORDER BY created_at ASC
                         LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}`;
@@ -193,10 +198,13 @@ export const listTasks = (filter: TaskFilter, owner: string) =>
       pageSize: f.pageSize,
     };
     const rows = yield* pageQuery(query).pipe(Effect.orDie);
-    const counted = yield* countQuery(query).pipe(Effect.orDie);
+    // Non-empty pages carry a window count computed in the same statement.
+    // An empty page still needs one count so the pager can clamp correctly.
+    const total =
+      rows[0]?.total ?? (yield* countQuery(query).pipe(Effect.orDie)).total;
     return {
       tasks: rows.map(toTask),
-      total: counted.total,
+      total,
       page: f.page,
       pageSize: f.pageSize,
     } satisfies TaskPage;

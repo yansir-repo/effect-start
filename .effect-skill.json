@@ -59,6 +59,14 @@
       "rules": [
         "EFF402"
       ]
+    },
+    {
+      "path": "src/routes/api/telemetry.ts",
+      "owner": "Browser telemetry sink",
+      "reason": "The telemetry route returns a native 204 Response after logging a capped JSON body; it is the HTTP boundary for Web Vitals and client errors.",
+      "rules": [
+        "EFF402"
+      ]
     }
   ],
   "hostTooling": [

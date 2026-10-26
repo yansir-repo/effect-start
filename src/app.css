@@ -383,3 +383,14 @@ button {
     display: none;
   }
 }
+
+.confirm-actions {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.confirm-actions button {
+  font-size: 0.75rem;
+  padding: 0.25rem 0.45rem;
+}

@@ -22,7 +22,8 @@
     "deploy:worker": "cf deploy",
     "check:contract": "node scripts/check-contract.mjs",
     "contract:update": "UPDATE_CONTRACT=1 node scripts/check-contract.mjs",
-    "check:boundaries": "node scripts/check-boundaries.mjs"
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "verify:ci": "pnpm typecheck && pnpm test && pnpm check:contract && pnpm check:boundaries && pnpm build"
   },
   "dependencies": {
     "@effect/atom-react": "4.0.5",
@@ -38,9 +39,11 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-hook-form": "7.91.0",
-    "scheduler": "0.28.0"
+    "scheduler": "0.28.0",
+    "web-vitals": "^6.2.3"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
     "@cloudflare/vite-plugin": "2.0.0-beta.v.4",
     "@cloudflare/workers-types": "^5.20260908.1",
     "@effect/tsgo": "0.56.0",
