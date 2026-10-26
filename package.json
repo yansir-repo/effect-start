@@ -9,7 +9,6 @@
     "@effect/atom-react": "4.0.5",
     "@effect/sql-d1": "4.0.5",
     "@hookform/resolvers": "6.0.0",
-    "@tanstack/react-pacer": "0.24.1",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.4",
     "@tanstack/react-table": "8.21.3",

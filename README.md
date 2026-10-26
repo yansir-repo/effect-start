@@ -68,7 +68,7 @@ vp run dev                          # cf dev -> http://localhost:5173
 Then, in another shell:
 
 ```bash
-vp run e2e                          # real Chrome: 23 checks (SSR, hydration, lock, rollbacks, filters, table + actions, CSRF, theme, a11y, mobile, multi-tab)
+vp run e2e                          # real Chrome: 24 checks (SSR, hydration, lock, rollbacks, filters, table + actions, CSRF, theme, a11y, mobile, multi-tab)
 UPDATE_ARIA=1 vp run e2e            # intentionally update docs/form.aria.yml
 # Deployed: BASE_URL=https://effect-start.yansir.workers.dev vp run e2e
 # (reads CF_ACCESS_CLIENT_ID/SECRET from the gitignored .dev.vars)
@@ -106,19 +106,20 @@ The E2E never waits for a duration: an RPC gate holds each response until the sc
 8. **Toggle rollback** — after another client changed the row, the toggle flips immediately, the server answers `TaskConflict`, the checkbox returns and the error shows.
 9. **Delete rollback** — the same, for a stale delete: the row disappears, then returns.
 10. **Optimistic delete** — the row disappears before the delayed `DeleteTask`, and the `ListTasks` refetch confirms it.
-11. **Search** — Pacer debounces the text box, the URL carries `q`, and the server filter narrows the page.
-12. **Pagination** — `?pageSize=1&page=2` renders the second page from D1.
-13. **Pagination clamp** — `?page=99` lands on the last page (derived from the live row count) instead of an empty page.
-14. **Table** — `/table` renders TanStack Table + Virtual rows.
-15. **Table actions** — a table row's toggle persists, delete is offered, a locked row is frozen.
-16. **Selective SSR** — no-JS `/table` does **not** contain the table; the component is client-only, the data is server-loaded.
-17. **Server route** — `/api/export` returns the authenticated user's CSV.
-18. **Telemetry** — `/api/telemetry` accepts a capped beacon and returns 204.
-19. **CSRF** — foreign `Origin`/`Referer` and cross-site/same-site `Sec-Fetch-Site` writes get 403; same-origin and header-less machine clients pass.
-20. **Theme** — choosing Dark stores it; after a reload the boot script applies it before paint; no critical a11y violations in dark.
-21. **Axe** — no critical WCAG A/AA violations.
-22. **Mobile** — a 390px viewport has no horizontal overflow.
-23. **Multi-tab** — a second tab reloads after the first tab's mutation.
+11. **Search** — typing schedules a debounced navigation (`Atom.fn`, each keystroke replaces the pending one), the URL carries `q`, and the server filter narrows the page.
+12. **Search history** — Back/Forward after two searches restore each `q` in the URL and the text box; a URL change cancels a pending search and never navigates back.
+13. **Pagination** — `?pageSize=1&page=2` renders the second page from D1.
+14. **Pagination clamp** — `?page=99` lands on the last page (derived from the live row count) instead of an empty page.
+15. **Table** — `/table` renders TanStack Table + Virtual rows.
+16. **Table actions** — a table row's toggle persists, delete is offered, a locked row is frozen.
+17. **Selective SSR** — no-JS `/table` does **not** contain the table; the component is client-only, the data is server-loaded.
+18. **Server route** — `/api/export` returns the authenticated user's CSV.
+19. **Telemetry** — `/api/telemetry` accepts a capped beacon and returns 204.
+20. **CSRF** — foreign `Origin`/`Referer` and cross-site/same-site `Sec-Fetch-Site` writes get 403; same-origin and header-less machine clients pass.
+21. **Theme** — choosing Dark stores it; after a reload the boot script applies it before paint; no critical a11y violations in dark.
+22. **Axe** — no critical WCAG A/AA violations.
+23. **Mobile** — a 390px viewport has no horizontal overflow.
+24. **Multi-tab** — a second tab reloads after the first tab's mutation.
 
 Below the browser, three suites run in every gate (CI, `verify`, pre-push, the Workers Builds build step):
 
@@ -181,7 +182,7 @@ src/server/tasks-fn.ts     Start server function + preloadTasks (isomorphic load
 src/start.ts               request middleware: headers, log, Access gate -> context.user
 src/web/api.ts             AtomRpc client, filterAtom/seedAtom/pageAtom, optimistic writes
 src/web/TaskRoute.tsx      route -> registry edge (URL filter + SSR seed)
-src/web/TaskFilters.tsx    toolbar (Pacer-debounced search, status) + pager
+src/web/TaskFilters.tsx    toolbar (debounced search commit, status) + pager
 src/web/TaskTable.tsx      TanStack Table + Virtual, rows share useTaskActions
 src/web/TaskActions.tsx    useTaskActions + checkbox/lock/delete-dialog, shared by list and table
 src/web/theme.ts           theme preference: data-theme + localStorage + pre-paint boot script

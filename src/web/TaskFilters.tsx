@@ -1,12 +1,20 @@
+import { useAtomSet } from "@effect/atom-react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useDebouncedValue } from "@tanstack/react-pacer";
+import { Effect, Option, Schema } from "effect";
+import { Atom } from "effect/reactivity";
 import { ChevronLeftIcon, ChevronRightIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toggleVariants } from "@/components/ui/toggle";
 import { cn } from "@/lib/utils";
-import type { TaskFilter, TaskPage, TaskStatus } from "../shared/tasks.ts";
+import {
+  resolveQuery,
+  SearchText,
+  type TaskFilter,
+  type TaskPage,
+  type TaskStatus,
+} from "../shared/tasks.ts";
 
 type To = "/" | "/table";
 
@@ -17,8 +25,20 @@ const STATUSES: ReadonlyArray<readonly [TaskStatus | undefined, string]> = [
 ];
 
 /**
- * URL is the filter state. The text box is local and debounced with Pacer;
- * status and page changes are plain links (styled as toggles) so back/forward,
+ * The search commit, debounced as an event: a call replaces the pending one
+ * (`Atom.fn` interrupts its previous run) and `Atom.Reset` cancels it.
+ */
+const searchCommit = Atom.fn((commit: Effect.Effect<void>) =>
+  Effect.andThen(Effect.sleep("300 millis"), commit),
+);
+
+const decodeSearch = Schema.decodeOption(SearchText);
+
+/**
+ * URL is the filter state. Typing schedules a debounced navigation; a URL
+ * change (Back/Forward, a link, the commit itself) only sets the text and
+ * cancels a pending commit, so nothing navigates in reaction to the URL.
+ * Status and page changes are plain links (styled as toggles) so back/forward,
  * new-tab and sharing work.
  */
 export function TaskToolbar({
@@ -32,23 +52,35 @@ export function TaskToolbar({
   readonly refreshing: boolean;
   readonly onRefresh: () => void;
 }) {
-  const [q, setQ] = useState(filter.q ?? "");
-  const [debounced] = useDebouncedValue(q, { wait: 300 });
+  const current = resolveQuery(filter).q;
+  const [text, setText] = useState(current);
+  const schedule = useAtomSet(searchCommit);
   const navigate = useNavigate();
 
   useEffect(() => {
-    // Back/forward can change the URL's q without this component unmounting.
-    setQ(filter.q ?? "");
-  }, [filter.q]);
+    // The text keeps what the user typed (e.g. a trailing space) while it
+    // decodes to the URL's q; otherwise the URL wins.
+    schedule(Atom.Reset);
+    setText((shown) => (Option.contains(decodeSearch(shown), current) ? shown : current));
+  }, [current, schedule]);
 
-  useEffect(() => {
-    const next = debounced.trim();
-    if (next === (filter.q ?? "")) return;
-    void navigate({
-      to,
-      search: { ...filter, q: next === "" ? undefined : next, page: 1 },
-    });
-  }, [debounced, filter, navigate, to]);
+  const edit = (value: string) => {
+    setText(value);
+    const next = Option.filter(decodeSearch(value), (q) => q !== current);
+    schedule(
+      Option.match(next, {
+        onNone: () => Atom.Reset,
+        onSome: (q) =>
+          Effect.sync(() => {
+            // Only q and page change; status/pageSize are read when it fires.
+            void navigate({
+              to,
+              search: (prev) => ({ ...prev, q: q === "" ? undefined : q, page: 1 }),
+            });
+          }),
+      }),
+    );
+  };
 
   return (
     <div className="flex items-center gap-2 border-b p-2 max-sm:flex-wrap" data-testid="filters">
@@ -61,10 +93,10 @@ export function TaskToolbar({
         <Input
           type="search"
           data-testid="search"
-          value={q}
+          value={text}
           placeholder="Search tasks"
           className="h-8 border-transparent bg-muted pl-8 shadow-none"
-          onChange={(event) => setQ(event.currentTarget.value)}
+          onChange={(event) => edit(event.currentTarget.value)}
         />
       </label>
       <div className="inline-flex rounded-lg bg-muted p-0.5" role="group" aria-label="Status">
