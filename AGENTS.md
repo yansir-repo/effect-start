@@ -47,7 +47,8 @@ Read `README.md` first; this file is the rules for changing the code.
 - **A new write RPC is a manifest entry** in `src/server/contract.test.ts` (call, guards, fulfilled). Don't hand-write its refusals: the runner generates stale version, missing row, foreign owner and (for guarded writes) locked, each asserting the table is unchanged.
 - **`vp run ci` ends with `vp build` then `scripts/worker-smoke.mjs`**: the artifact that ships is booted and driven before any deploy. Nothing that loads `vite.config.ts` may run between them; `src/gate.test.ts` enforces that and the other gate properties. Change the task table and that test decides.
 
-- **E2E waits for states, never durations.** `scripts/e2e.mjs` holds RPC responses at a gate (`rpcGate.hold(tag, whileHeld)`): optimistic UI is asserted while a write is held, the outcome after it is released, and the refetch it triggers is held the same way. Conditions are awaited with `eventually`; never add `waitForTimeout` or a fixed delay.
+- **E2E is Playwright Test** (`scripts/e2e/`, `vp run e2e`, system Chrome via `channel: "chrome"` or `CHROME_PATH`). It waits for states, never durations: web-first assertions (`expect(locator).toHaveCount/toBeChecked/toHaveAttribute`) and `expect.poll`; never add `waitForTimeout` or a fixed delay. The `gate` fixture holds RPC responses at `/api/rpc` (`gate.hold(tag, whileHeld)`): optimistic UI is asserted while a write is held, the outcome after it is released, and the refetch it triggers is held the same way.
+- **E2E tests own their data.** Tests run in parallel against one database and one user: create rows through the `rows` fixture (a unique title tag, removed on teardown) and read pages through `?q=${rows.tag}`. Never assert on global totals or mutate the seed rows. A failure is retried once with a trace (`on-first-retry`); `failOnFlakyTests` fails a pass-on-retry, so the retry records evidence and hides nothing.
 - Errors are keyed by subject (a task id, or `create`): a new write clears only its own subject's error.
 
 ## Style (the gate)
@@ -65,4 +66,4 @@ Read `README.md` first; this file is the rules for changing the code.
 ## Data
 
 - `migrations/*.sql` is the schema; `migrations/seed/` is local demo data only and is never applied by `db:migrate`. Seed rows set `owner` explicitly.
-- `seed-locked` is the locked demo row (the E2E's SSR check reads its title). E2E rollbacks use stale-version conflicts (`changeElsewhere` in `scripts/e2e.mjs`), not the lock.
+- `seed-locked` is the locked demo row (the E2E's SSR check reads its title). E2E rollbacks use stale-version conflicts (`rows.changeElsewhere` in `scripts/e2e/fixtures.ts`), not the lock.

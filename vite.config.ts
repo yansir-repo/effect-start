@@ -85,6 +85,8 @@ export default defineConfig({
       "src/routeTree.gen.ts",
       ".cloudflare/**",
       "data/**",
+      "test-results/**",
+      "playwright-report/**",
     ],
   },
   lint: {
@@ -113,8 +115,8 @@ export default defineConfig({
       "check:effect": { command: "node scripts/effect/strict.mjs", cache: false },
       "db:migrate": { command: "node scripts/db-local.mjs migrate", cache: false },
       "db:seed": { command: "node scripts/db-local.mjs seed", cache: false },
-      // Against a running `vp run dev` (or BASE_URL); not part of the gate.
-      e2e: { command: "node scripts/e2e.mjs", cache: false },
+      // Playwright Test against a running `vp run dev` (or BASE_URL); not part of the gate.
+      e2e: { command: "playwright test --config scripts/e2e/playwright.config.ts", cache: false },
       "pre-commit": { command: "vp staged", cache: false },
       // A push is gated by exactly what `verify` checks: every judgment, the
       // build (and its client-bundle boundary check), the local-only scanner,

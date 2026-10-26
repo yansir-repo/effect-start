@@ -68,13 +68,13 @@ vp run dev                          # cf dev -> http://localhost:5173
 Then, in another shell:
 
 ```bash
-vp run e2e                          # real Chrome: 23 checks (SSR, hydration, lock, rollbacks, filters, table + actions, CSRF, theme, a11y, mobile, multi-tab)
+vp run e2e                          # Playwright Test, real Chrome: SSR, hydration, lock, rollbacks, filters, table + actions, CSRF, theme, a11y, mobile, multi-tab
 UPDATE_ARIA=1 vp run e2e            # intentionally update docs/form.aria.yml
 # Deployed: BASE_URL=https://effect-start.yansir.workers.dev vp run e2e
 # (reads CF_ACCESS_CLIENT_ID/SECRET from the gitignored .dev.vars)
 ```
 
-`vp run e2e` uses `playwright-core` with a local Chrome; set `CHROME_PATH` if it is not at the macOS/Linux default. It expects the dev server at `BASE_URL` (default `http://localhost:5173`).
+`vp run e2e` runs Playwright Test (`scripts/e2e/`) on the system Chrome (`channel: "chrome"`); set `CHROME_PATH` to use another Chrome/Chromium binary. It expects the dev server at `BASE_URL` (default `http://localhost:5173`). A failure is retried once with a trace: `pnpm exec playwright show-trace test-results/e2e/<test>-retry1/trace.zip`, or open `playwright-report/`.
 
 ## Verify everything
 
