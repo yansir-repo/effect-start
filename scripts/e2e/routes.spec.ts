@@ -11,8 +11,14 @@ test("CSV export: header and the user's rows", async ({ request, rows }) => {
   expect(csv).toContain(task.title);
 });
 
-test("telemetry: the sink accepts a capped beacon", async ({ request }) => {
-  const response = await request.post("/api/telemetry", { data: { kind: "e2e" } });
+/** A well-formed beacon (a closed `TelemetryEvent`): the sink answers 204 only for one. */
+const BEACON = JSON.stringify({ _tag: "rejection", name: "Error", path: "/" });
+
+test("telemetry: the sink accepts a beacon", async ({ request }) => {
+  const response = await request.post("/api/telemetry", {
+    headers: { "content-type": "application/json" },
+    data: BEACON,
+  });
   expect(response.status()).toBe(204);
 });
 
@@ -26,7 +32,7 @@ test("CSRF: cross-site writes 403, same-origin and machine clients pass", async 
     request
       .post("/api/telemetry", {
         headers: { "content-type": "application/json", ...headers },
-        data: "{}",
+        data: BEACON,
       })
       .then((response) => response.status());
   expect(await write({ origin: "https://evil.example" }), "foreign Origin").toBe(403);
