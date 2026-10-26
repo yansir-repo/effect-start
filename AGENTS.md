@@ -44,6 +44,9 @@ Read `README.md` first; this file is the rules for changing the code.
 
 ## Tests
 
+- **A new write RPC is a manifest entry** in `src/server/contract.test.ts` (call, guards, fulfilled). Don't hand-write its refusals: the runner generates stale version, missing row, foreign owner and (for guarded writes) locked, each asserting the table is unchanged.
+- **`vp run ci` ends with `vp build` then `scripts/worker-smoke.mjs`**: the artifact that ships is booted and driven before any deploy. Nothing that loads `vite.config.ts` may run between them; `src/gate.test.ts` enforces that and the other gate properties. Change the task table and that test decides.
+
 - **E2E waits for states, never durations.** `scripts/e2e.mjs` holds RPC responses at a gate (`rpcGate.hold(tag, whileHeld)`): optimistic UI is asserted while a write is held, the outcome after it is released, and the refetch it triggers is held the same way. Conditions are awaited with `eventually`; never add `waitForTimeout` or a fixed delay.
 - Errors are keyed by subject (a task id, or `create`): a new write clears only its own subject's error.
 
@@ -56,10 +59,10 @@ Read `README.md` first; this file is the rules for changing the code.
 - The `pre-push` hook is `vp run verify` (installed by `postinstall`); don't push with `--no-verify`.
 - Before pushing: `vp run verify`; CI runs `vp run ci` (no native effect-scan/dry-run) plus a local E2E job in `.github/workflows/verify.yml`.
 - **Telemetry** is `src/web/telemetry.ts` → `/api/telemetry` (capped log only). Don't put PII in a beacon; wire a real exporter at the route.
-- Deployed E2E/smoke need the Access service token in `.dev.vars`; local `cf dev` uses `dev@local` (enabled by `DEV_AUTH=1` in the development config) and needs neither.
+- The deployed E2E needs the Access service token in `.dev.vars`; local `cf dev` uses `dev@local` (enabled by `DEV_AUTH=1` in the development config) and needs neither.
 - **401 handling** lives in the RPC transport (`withAuthRedirect` in `src/web/api.ts`): a 401 reloads the document so Access can redirect, and the call never settles. Components don't inspect status codes.
 
 ## Data
 
 - `migrations/*.sql` is the schema; `migrations/seed/` is local demo data only and is never applied by `db:migrate`. Seed rows set `owner` explicitly.
-- `seed-locked` is used by `vp run smoke` (TaskLocked) and the E2E SSR check. E2E rollbacks use stale-version conflicts (`changeElsewhere` in `scripts/e2e.mjs`), not the lock.
+- `seed-locked` is the locked demo row (the E2E's SSR check reads its title). E2E rollbacks use stale-version conflicts (`changeElsewhere` in `scripts/e2e.mjs`), not the lock.

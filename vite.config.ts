@@ -40,7 +40,7 @@ const clientBoundary = (): Plugin => ({
  * Builds build step and `verify`) runs exactly these. `build` is not a judgment:
  * it is the artifact the judgments allow.
  */
-const JUDGMENTS = [
+export const JUDGMENTS = [
   "check:types",
   "check:lint",
   "check:fmt",
@@ -56,7 +56,7 @@ const JUDGMENTS = [
  * `git push --no-verify` bypasses it, and nothing remote catches that. It moves
  * into `JUDGMENTS` when CI can install the scanner.
  */
-const LOCAL_ONLY_JUDGMENTS = ["check:effect"] as const;
+export const LOCAL_ONLY_JUDGMENTS = ["check:effect"] as const;
 
 const run = (tasks: ReadonlyArray<string>) => tasks.map((task) => `vp run ${task}`);
 
@@ -115,13 +115,20 @@ export default defineConfig({
       "db:seed": { command: "node scripts/db-local.mjs seed", cache: false },
       // Against a running `vp run dev` (or BASE_URL); not part of the gate.
       e2e: { command: "node scripts/e2e.mjs", cache: false },
-      smoke: { command: "node scripts/rpc-smoke.mjs", cache: false },
       "pre-commit": { command: "vp staged", cache: false },
       // A push is gated by exactly what `verify` checks: every judgment, the
       // build (and its client-bundle boundary check), the local-only scanner,
       // and the deploy dry-run.
       "pre-push": { command: "vp run verify", cache: false },
-      ci: { dependsOn: [...JUDGMENTS], command: "vp build", cache: false },
+      // The artifact: build it, then boot exactly that output in a local
+      // workerd and drive it (scripts/worker-smoke.mjs). Nothing between the
+      // two loads this config, which would clear the output.
+      ci: {
+        dependsOn: [...JUDGMENTS],
+        command: ["vp build", "node scripts/worker-smoke.mjs"],
+        cache: false,
+      },
+      "smoke:worker": { command: "node scripts/worker-smoke.mjs", cache: false },
       // The scanner runs first: the build must be the last thing before the
       // dry-run, because loading this config (any `vp run`) clears
       // `.cloudflare/output` (see scripts/deploy-prod.mjs).

@@ -50,6 +50,11 @@
       "path": "vite.config.ts",
       "owner": "Build tooling",
       "reason": "The vite-plus config runs on the build host, never in the Worker; it reads process.env.VITEST only to leave the framework plugins out of unit tests."
+    },
+    {
+      "path": "src/server/testing/**",
+      "owner": "Test harness",
+      "reason": "Test-only helpers that run under Vitest in Node, never in the Worker: they read migrations/*.sql from disk and open node:sqlite to give the contract and property tests a real SQLite with every migration applied."
     }
   ]
 }

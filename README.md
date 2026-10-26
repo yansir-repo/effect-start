@@ -61,14 +61,13 @@ browser ── /api/rpc (Effect RPC, JSON) ──► Worker route ── Effect 
 ```bash
 pnpm install                      # postinstall patches TypeScript with @effect/tsgo
 vp run db:migrate                   # local D1 in ./.cloudflare/state
-vp run db:seed                      # two demo tasks, one locked (smoke uses it)
+vp run db:seed                      # two demo tasks, one locked
 vp run dev                          # cf dev -> http://localhost:5173
 ```
 
 Then, in another shell:
 
 ```bash
-vp run smoke                        # RPC CRUD + idempotent create + stale-version conflict
 vp run e2e                          # real Chrome: 23 checks (SSR, hydration, lock, rollbacks, filters, table + actions, CSRF, theme, a11y, mobile, multi-tab)
 UPDATE_ARIA=1 vp run e2e            # intentionally update docs/form.aria.yml
 # Deployed: BASE_URL=https://effect-start.yansir.workers.dev vp run e2e
@@ -89,7 +88,7 @@ vp run test                       # unit tests, incl. the SQL ≡ client-filter 
 vp run check:contract             # RPC wire snapshot matches docs/rpc-contract.json
 vp run check:boundaries           # source policy: Effect.run*, createServerFn, no zod, no literal colors, cn() only
 vp run check:effect               # native effect-scan, strict: 0 errors, 0 warnings (local only)
-vp run ci                         # CI gate: every judgment above except check:effect, then the build
+vp run ci                         # CI gate: every judgment above except check:effect, then the build, then the built Worker's smoke
 vp run verify                     # check:effect, then ci, then the deploy dry-run on that build
 ```
 
@@ -121,7 +120,11 @@ The E2E never waits for a duration: an RPC gate holds each response until the sc
 22. **Mobile** — a 390px viewport has no horizontal overflow.
 23. **Multi-tab** — a second tab reloads after the first tab's mutation.
 
-`vp run smoke` additionally covers the write invariants: the same `commandId` returns the same row, a stale `expectedVersion` yields `TaskConflict`, a locked row (seeded `seed-locked`, and one it locks itself) yields `TaskLocked`, and unlock restores it.
+Below the browser, three suites run in every gate (CI, `verify`, pre-push, the Workers Builds build step):
+
+- **The write contract** (`src/server/contract.test.ts`): a manifest with one entry per write RPC (how it is called, which guards its SQL carries, what "done" is). The runner generates, through the real RPC handlers and the production SQL on SQLite: fulfilment with `version` moving by exactly one; and the refusals — a stale version (`TaskConflict`), a missing row and **another owner's row** (`TaskNotFound`), a locked row for guarded writes (`TaskLocked`) — each proven to change **nothing** (the whole table, every owner, is identical before and after). `CreateTask` adds the idempotent replay. A new write RPC is one manifest entry.
+- **The built Worker** (`scripts/worker-smoke.mjs`, the last step of `vp run ci`): the exact `.cloudflare/output` the deploy uploads, booted in a local workerd (Miniflare) with a fresh D1 and every migration; it checks SSR, that every referenced asset was built, the RPC over the real JSON wire, the CSRF refusal, the CSV and the table routes, then prints `{"ok":true,...}`. No port, no account, no token. Cloudflare Access is not covered: the smoke runs as the development user (`DEV_AUTH` overridden to `"1"`).
+- **The gate's shape** (`src/gate.test.ts`): properties of the task table, each a failure this repository had — a push must judge everything CI judges plus the Effect scanner; nothing may load `vite.config.ts` between a build and what reads its output; `verify`'s dry-run must check the build `verify` just made; no task deploys.
 
 ## Deploy
 
@@ -200,7 +203,9 @@ migrations/                D1 schema + owner + CAS + owner-required migrations +
 scripts/check-contract.mjs RPC snapshot gate
 scripts/check-boundaries.mjs createServerFn / Effect.run* source policy
 .github/workflows/verify.yml static + local E2E CI
-scripts/                   db-local, access-env, RPC smoke, Playwright E2E, effect gate
+scripts/                   db-local, access-env, worker-smoke (the built Worker), deploy-prod, Playwright E2E, effect gate
+src/server/contract.test.ts the write contract: manifest + generated refusals
+src/gate.test.ts           the gate's shape, as properties of vite.config.ts
 ```
 
 ## Deploy
@@ -223,7 +228,7 @@ node scripts/deploy-prod.mjs                  # remote migrations, then cf deplo
 This deployment is protected by the Access app **effect-start** on `nosunthx.cloudflareaccess.com`:
 
 - member policy: `member@example.com`, `member2@example.com` (email OTP);
-- `non_identity` policy for the **`effect-start-e2e`** service token (used by the deployed E2E and smoke);
+- `non_identity` policy for the **`effect-start-e2e`** service token (used by the deployed E2E);
 - `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are plain bindings in `cloudflare.config.ts`;
 - `src/start.ts` gates every request, `src/server/access.ts` verifies the JWT (`jose` + the team JWKS) and returns `User`; the RPC route and server functions pass that user into owner-scoped SQL.
 

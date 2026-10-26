@@ -1,13 +1,9 @@
-import fs from "node:fs";
-import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "@effect/vitest";
-import { Arbitrary, Effect, Layer, Schema } from "effect";
+import { Arbitrary, Effect, Schema } from "effect";
 import { matchesQuery } from "../shared/query.ts";
 import { resolveQuery, type TaskFilter } from "../shared/tasks.ts";
-import { D1Live } from "./d1.ts";
 import { listTasks } from "./tasks.ts";
-import { CurrentUser } from "./user.ts";
+import { migratedDatabase, testRequestLayer } from "./testing/sqlite.ts";
 
 /**
  * The SQL predicate (`whereFor` + `ORDER BY`) and the client predicate
@@ -15,43 +11,6 @@ import { CurrentUser } from "./user.ts";
  * This proves it on arbitrary data against real SQLite, through the real
  * `listTasks`, with every migration applied in order.
  */
-
-/** A D1 binding over node:sqlite: just the surface `@effect/sql-d1` uses. */
-const d1Over = (db: DatabaseSync): D1Database => {
-  const prepare = (sql: string) => {
-    const statement = db.prepare(sql);
-    const bound = (params: ReadonlyArray<unknown>) => ({
-      all: () =>
-        Promise.resolve({
-          results: statement.all(...(params as Array<never>)),
-          success: true,
-          meta: {},
-        }),
-      raw: () => {
-        statement.setReturnArrays(true);
-        const rows = statement.all(...(params as Array<never>));
-        statement.setReturnArrays(false);
-        return Promise.resolve(rows);
-      },
-      run: () =>
-        Promise.resolve({ success: true, meta: statement.run(...(params as Array<never>)) }),
-    });
-    return { ...bound([]), bind: (...params: ReadonlyArray<unknown>) => bound(params) };
-  };
-  return { prepare } as unknown as D1Database;
-};
-
-const migrated = (): DatabaseSync => {
-  const db = new DatabaseSync(":memory:");
-  const dir = path.join(import.meta.dirname, "../../migrations");
-  for (const file of fs
-    .readdirSync(dir)
-    .filter((name) => name.endsWith(".sql"))
-    .sort()) {
-    db.exec(fs.readFileSync(path.join(dir, file), "utf8"));
-  }
-  return db;
-};
 
 /** Characters that break naive matching: case, non-ASCII case, LIKE wildcards, the escape. */
 const Char = Arbitrary.schema(Schema.Literals(["a", "A", "é", "É", "%", "_", "\\", " ", "x"]));
@@ -74,9 +33,8 @@ const Case = Arbitrary.all({
 let owners = 0;
 
 describe("listTasks ≡ matchesQuery", () => {
-  const db = migrated();
-  const layer = (owner: string) =>
-    Layer.mergeAll(D1Live(d1Over(db)), Layer.succeed(CurrentUser, { id: owner, kind: "person" }));
+  const db = migratedDatabase();
+  const layer = (owner: string) => testRequestLayer(db, { id: owner, kind: "person" });
 
   it.effect.prop("the server page is the client's filter, in the same order", [Case], ([sample]) =>
     Effect.gen(function* () {

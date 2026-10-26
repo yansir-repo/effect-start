@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import config, { JUDGMENTS, LOCAL_ONLY_JUDGMENTS } from "../vite.config.ts";
+
+/**
+ * The gate's shape, stated as properties of the task table in `vite.config.ts`
+ * rather than as a copy of it. Each property is a failure this repository
+ * actually had:
+ *
+ *  - a push passed what CI then failed (a judgment outside `pre-push`);
+ *  - a deploy shipped nothing, because a `vp` command between the build and
+ *    the upload loaded the config, and the Cloudflare plugin cleared
+ *    `.cloudflare/output`;
+ *  - a deploy dry-run passed on a stale build.
+ *
+ * (Under Vitest the config builds no framework plugins, so importing it here
+ * does not clear anything.)
+ */
+type Task = {
+  readonly command: string | ReadonlyArray<string>;
+  readonly dependsOn?: ReadonlyArray<string>;
+};
+const tasks = (config as unknown as { run: { tasks: Record<string, Task> } }).run.tasks;
+
+const commands = (name: string): ReadonlyArray<string> => {
+  const task = tasks[name];
+  if (task === undefined) throw new Error(`vite.config.ts declares no "${name}" task`);
+  return [task.command].flat();
+};
+
+const invoked = (command: string): ReadonlyArray<string> =>
+  [...command.matchAll(/\bvp run ([\w:-]+)/g)].map((match) => match[1] ?? "");
+
+/** Every task one run of `name` executes, itself included. */
+const reach = (name: string, seen = new Set<string>()): Set<string> => {
+  if (seen.has(name)) return seen;
+  seen.add(name);
+  for (const next of [...(tasks[name]?.dependsOn ?? []), ...commands(name).flatMap(invoked)]) {
+    reach(next, seen);
+  }
+  return seen;
+};
+
+/** A command that loads `vite.config.ts` (and so the Cloudflare plugin). */
+const loadsConfig = (command: string) => /^\s*vp\b/.test(command);
+
+describe("the gate", () => {
+  it("every `vp run` a task names exists", () => {
+    for (const name of Object.keys(tasks)) expect(() => reach(name)).not.toThrow();
+  });
+
+  it("ci runs every judgment, then builds, then smokes the build", () => {
+    const ci = reach("ci");
+    for (const judgment of JUDGMENTS) expect(ci.has(judgment)).toBe(true);
+    expect(commands("ci")).toEqual(["vp build", "node scripts/worker-smoke.mjs"]);
+  });
+
+  it("a push judges everything CI judges, and the Effect scanner CI cannot run", () => {
+    const pushed = reach("pre-push");
+    const missing = [...reach("ci")].filter((name) => !pushed.has(name));
+    expect(missing).toEqual([]);
+    for (const judgment of LOCAL_ONLY_JUDGMENTS) expect(pushed.has(judgment)).toBe(true);
+  });
+
+  it("nothing loads the config between a build and what reads its output", () => {
+    for (const name of ["ci", "verify"]) {
+      const steps = commands(name);
+      const built = steps.findIndex((step) => step === "vp build" || invoked(step).includes("ci"));
+      expect(built, `${name} builds`).toBeGreaterThanOrEqual(0);
+      expect(steps.slice(built + 1).filter(loadsConfig), `${name} after its build`).toEqual([]);
+    }
+  });
+
+  it("verify's dry-run checks the build verify just made", () => {
+    const steps = commands("verify");
+    expect(steps.at(-1)).toBe("node scripts/deploy-prod.mjs --dry-run");
+    expect(invoked(steps.at(-2) ?? "")).toEqual(["ci"]);
+  });
+
+  it("no task deploys: production is Workers Builds' `node scripts/deploy-prod.mjs` alone", () => {
+    for (const name of Object.keys(tasks)) {
+      for (const step of commands(name)) {
+        expect(step, name).not.toMatch(/\bcf deploy\b/);
+        if (step.includes("deploy-prod.mjs")) expect(step, name).toMatch(/--dry-run/);
+      }
+    }
+  });
+});
