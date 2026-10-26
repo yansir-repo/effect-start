@@ -4,7 +4,9 @@
  * The Effect Schema group is the source of truth; this script materializes the
  * wire shapes (payload input, success output, error output) into a committed
  * JSON file. A schema change that is not accompanied by an intentional snapshot
- * update fails `vp run check:contract`.
+ * update fails `vp run check:contract`. Before any snapshot is compared or
+ * written, a contract with an `Unknown`/`Any` position anywhere in a payload,
+ * success or error schema is refused (`src/shared/opaque.ts`).
  *
  * Usage:
  *   vp run check:contract
@@ -14,11 +16,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Schema } from "effect";
+import { opaquePositions } from "../src/shared/opaque.ts";
 import { TasksRpcs } from "../src/shared/rpc.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const jsonPath = path.join(root, "docs/rpc-contract.json");
 const mdPath = path.join(root, "docs/rpc-contract.md");
+
+const opaque = opaquePositions(TasksRpcs.requests.values());
+if (opaque.length > 0) {
+  console.error(
+    "contract: RPC schemas must not contain Unknown/Any (the contract validates nothing there):",
+  );
+  for (const position of opaque) console.error(`  ${position}`);
+  process.exit(1);
+}
 
 const jsonSchema = (schema, mode) =>
   Schema.toStandardJSONSchemaV1(schema)["~standard"].jsonSchema[mode]({

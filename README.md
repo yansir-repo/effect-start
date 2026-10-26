@@ -85,7 +85,7 @@ vp run check:types                # cf workers types (generated Env) + tsc 7.0.2
 vp run check:lint                 # oxlint, type-aware; warnings fail
 vp run check:fmt                  # oxfmt --check
 vp run test                       # unit tests, incl. the SQL ≡ client-filter property test on SQLite
-vp run check:contract             # RPC wire snapshot matches docs/rpc-contract.json
+vp run check:contract             # no Unknown/Any in the RPC schemas; wire snapshot matches docs/rpc-contract.json
 vp run check:boundaries           # source policy: Effect.run*, createServerFn, no zod, no literal colors, cn() only
 vp run check:effect               # native effect-scan, strict: 0 errors, 0 warnings (local only)
 vp run ci                         # CI gate: every judgment above except check:effect, then the build, then the built Worker's smoke
@@ -148,7 +148,7 @@ A manual local deploy (`vp run verify && node scripts/deploy-prod.mjs`) is still
 
 ## Contract snapshot
 
-`vp run check:contract` derives the wire shapes from `TasksRpcs` (`Schema.toStandardJSONSchemaV1`) and compares them with committed `docs/rpc-contract.json` and `docs/rpc-contract.md`. A rename, a new field, or an error-union change fails the gate. After an intentional wire change:
+`vp run check:contract` derives the wire shapes from `TasksRpcs` (`Schema.toStandardJSONSchemaV1`) and compares them with committed `docs/rpc-contract.json` and `docs/rpc-contract.md`. A rename, a new field, or an error-union change fails the gate. Before comparing, it refuses any `Schema.Unknown`/`Schema.Any` position in a payload, success or error schema (walked over the AST: Record values, elements, union members, encoded sides, recursive schemas; `src/shared/opaque.ts`). After an intentional wire change:
 
 ```bash
 vp run contract:update

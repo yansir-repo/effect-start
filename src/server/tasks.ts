@@ -193,8 +193,8 @@ export const listTasks = (filter: TaskFilter) =>
   Effect.gen(function* () {
     const query = { owner: yield* owner, ...resolveQuery(filter) };
     const rows = yield* pageQuery(query).pipe(Effect.orDie);
-    // Non-empty pages carry a window count computed in the same statement.
-    // An empty page still needs one count so the pager can clamp correctly.
+    // Non-empty pages carry a window count from the same statement; an empty
+    // page has no row to carry it (docs/adr/0004-window-count-pagination.md).
     const total = rows[0]?.total ?? (yield* countQuery(query).pipe(Effect.orDie)).total;
     return {
       tasks: rows.map(({ total: _total, ...task }) => task),

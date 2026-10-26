@@ -51,25 +51,11 @@ const logRequest = createMiddleware({ type: "request" }).server(({ next, request
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
- * CSRF is the request's provenance, not a token. Failure model: a page on
- * another origin makes the victim's browser send a state-changing request that
- * carries the Access cookie. The browser itself stamps that request with
- * `Sec-Fetch-Site: cross-site|same-site` (or, without Fetch Metadata, a foreign
- * `Origin`/`Referer`), and the attacker's page cannot remove or forge either,
- * so anything that is not `same-origin` gets 403 before auth runs.
- *
- * A request with none of the three headers is not browser-originated (every
- * browser with Fetch Metadata or Origin-on-POST sends them), so it is allowed
- * through to `requireUser`: it is a machine client (`curl`, the E2E/smoke RPC
- * client, an Access service token) that must hold its own credential. The
- * residual gap is a legacy browser that sends neither Fetch Metadata nor
- * `Origin` on a cross-site POST; there the only defence is the SameSite
- * attribute configured on the Access application's `CF_Authorization` cookie.
- *
- * Scope: every server-function call (Start's RPC transport, any method) and
- * every unsafe method on any route, which covers `/api/rpc` and
- * `/api/telemetry`. Safe-method page/route loads are not checked: they are
- * read-only, and cross-origin reads are already blocked by the absent CORS.
+ * CSRF is the request's provenance, not a token: every server-function call
+ * and every unsafe-method request must be same-origin (`Sec-Fetch-Site`, else
+ * `Origin`/`Referer`) before auth runs; a request with none of them is a
+ * machine client and goes on to the Access check. Failure model, residual gap
+ * and removal condition: docs/adr/0003-provenance-csrf.md.
  */
 const csrf = createCsrfMiddleware({
   filter: ({ handlerType, request }) =>
