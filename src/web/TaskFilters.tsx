@@ -1,6 +1,11 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useDebouncedValue } from "@tanstack/react-pacer";
-import { useEffect, useState } from "react";
+import { ChevronLeftIcon, ChevronRightIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { toggleVariants } from "@/components/ui/toggle";
+import { cn } from "@/lib/utils";
 import type { TaskFilter, TaskPage, TaskStatus } from "../shared/tasks.ts";
 
 type To = "/" | "/table";
@@ -13,7 +18,8 @@ const STATUSES: ReadonlyArray<readonly [TaskStatus | undefined, string]> = [
 
 /**
  * URL is the filter state. The text box is local and debounced with Pacer;
- * status and page changes are plain links so back/forward and sharing work.
+ * status and page changes are plain links (styled as toggles) so back/forward,
+ * new-tab and sharing work.
  */
 export function TaskToolbar({
   filter,
@@ -45,34 +51,46 @@ export function TaskToolbar({
   }, [debounced, filter, navigate, to]);
 
   return (
-    <div className="toolbar" data-testid="filters">
-      <label className="search">
-        <SearchIcon />
-        <span className="visually-hidden">Search tasks</span>
-        <input
+    <div className="flex items-center gap-2 border-b p-2 max-sm:flex-wrap" data-testid="filters">
+      <label className="relative min-w-0 flex-1 max-sm:basis-full">
+        <SearchIcon
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <span className="sr-only">Search tasks</span>
+        <Input
           type="search"
           data-testid="search"
           value={q}
           placeholder="Search tasks"
+          className="h-8 border-transparent bg-muted pl-8 shadow-none"
           onChange={(event) => setQ(event.currentTarget.value)}
         />
       </label>
-      <div className="segmented" role="group" aria-label="Status">
-        {STATUSES.map(([status, label]) => (
-          <Link
-            key={label}
-            to={to}
-            search={{ ...filter, status, page: 1 }}
-            data-testid={`status-${status ?? "all"}`}
-            aria-current={filter.status === status ? "page" : undefined}
-          >
-            {label}
-          </Link>
-        ))}
+      <div className="inline-flex rounded-lg bg-muted p-0.5" role="group" aria-label="Status">
+        {STATUSES.map(([status, label]) => {
+          const active = filter.status === status;
+          return (
+            <Link
+              key={label}
+              to={to}
+              search={{ ...filter, status, page: 1 }}
+              data-testid={`status-${status ?? "all"}`}
+              aria-current={active ? "page" : undefined}
+              data-state={active ? "on" : "off"}
+              className={cn(
+                toggleVariants({ size: "sm" }),
+                "px-3 no-underline data-[state=on]:bg-card data-[state=on]:shadow-xs",
+              )}
+            >
+              {label}
+            </Link>
+          );
+        })}
       </div>
-      <button
-        type="button"
-        className="icon-button"
+      <Button
+        variant="ghost"
+        size="icon-sm"
         data-testid="refresh"
         aria-label="Refresh"
         title="Refresh"
@@ -80,8 +98,8 @@ export function TaskToolbar({
         aria-busy={refreshing}
         onClick={onRefresh}
       >
-        <RefreshIcon spinning={refreshing} />
-      </button>
+        <RefreshCwIcon className={cn(refreshing && "animate-spin")} />
+      </Button>
     </div>
   );
 }
@@ -100,20 +118,23 @@ export function TaskPager({
   const first = page.total === 0 ? 0 : (page.page - 1) * page.pageSize + 1;
   const last = Math.min(page.total, page.page * page.pageSize);
   return (
-    <nav className="pager" aria-label="Pagination">
-      <span className="pager-info" data-testid="page-info" aria-live="polite">
+    <nav
+      className="flex items-center justify-between gap-4 border-t bg-muted/50 py-1.5 pr-2 pl-4 text-xs text-muted-foreground tabular-nums"
+      aria-label="Pagination"
+    >
+      <span data-testid="page-info" aria-live="polite">
         Page {page.page} of {pages}
-        <span className="pager-range">
+        <span className="max-sm:hidden">
           {" · "}
           {first}–{last} of {page.total}
         </span>
       </span>
-      <div className="pager-buttons">
+      <div className="flex gap-1">
         <PageLink to={to} search={{ ...filter, page: page.page - 1 }} enabled={page.page > 1} testId="prev-page">
-          ← Previous
+          <ChevronLeftIcon /> Previous
         </PageLink>
         <PageLink to={to} search={{ ...filter, page: page.page + 1 }} enabled={page.page < pages} testId="next-page">
-          Next →
+          Next <ChevronRightIcon />
         </PageLink>
       </div>
     </nav>
@@ -131,39 +152,17 @@ function PageLink({
   readonly search: TaskFilter;
   readonly enabled: boolean;
   readonly testId: string;
-  readonly children: string;
+  readonly children: ReactNode;
 }) {
   return enabled ? (
-    <Link to={to} search={search} className="button ghost small" data-testid={testId}>
-      {children}
-    </Link>
+    <Button asChild variant="ghost" size="sm">
+      <Link to={to} search={search} data-testid={testId}>
+        {children}
+      </Link>
+    </Button>
   ) : (
-    <span className="button ghost small" aria-disabled="true">
+    <Button variant="ghost" size="sm" disabled>
       {children}
-    </span>
-  );
-}
-
-function SearchIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-      <circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.4" />
-      <path d="m10.25 10.25 3 3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function RefreshIcon({ spinning }: { readonly spinning: boolean }) {
-  return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" className={spinning ? "spin" : undefined}>
-      <path
-        d="M13 8a5 5 0 1 1-1.46-3.54M13 2.75v2.5h-2.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    </Button>
   );
 }

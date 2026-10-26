@@ -1,12 +1,15 @@
 - form "New task":
-  - text: Title
-  - textbox "Title":
-    - /placeholder: What needs doing?
-  - text: Due
-  - textbox "Due": 2026-11-02
-  - text: Priority
-  - combobox "Priority":
-    - option "Low"
-    - option "Medium" [selected]
-    - option "High"
+  - group:
+    - text: Title
+    - textbox "Title":
+      - /placeholder: What needs doing?
+  - group:
+    - text: Due
+    - textbox "Due": <date>
+  - group:
+    - text: Priority
+    - combobox "Priority":
+      - option "Low"
+      - option "Medium" [selected]
+      - option "High"
   - button "Add task"

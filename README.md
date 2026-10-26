@@ -17,6 +17,7 @@ A small, verified boilerplate for **TanStack Start (SSR) + Effect** on **Cloudfl
 - **URL-driven search/filter/pagination** via TanStack Router + Effect Schema, server-side in D1
 - **TanStack Table + Virtual** on a selective-SSR (`ssr: "data-only"`) route
 - **React Hook Form** with Effect's `effectTsResolver` (form state is `Encoded`, submit values are `Type`)
+- **shadcn/ui (Radix) on Tailwind v4**, one `light-dark()` token set, and a light/dark/system **theme toggle** with no flash
 - **D1** through `@effect/sql-d1`, **`cf` CLI** for build/deploy, **`effect-scan` strict** as a gate
 
 The domain is deliberately tiny (a task list) so the boundaries are visible; replace `tasks` with your own service, not the wiring.
@@ -30,10 +31,11 @@ The domain is deliberately tiny (a task list) so the boundaries are visible; rep
 | Contracts | Effect 4.0.5, Effect RPC (`effect/rpc`), Effect Schema |
 | Client cache | Effect Atom (`effect/reactivity`) + `@effect/atom-react` 4.0.5 |
 | Forms | React Hook Form 7.91 + `@hookform/resolvers` `effectTsResolver` |
+| UI | shadcn/ui (`radix-nova`, Radix primitives) in `src/components/ui/`, Tailwind v4 (`@tailwindcss/vite`), `lucide-react` icons |
 | Auth | Cloudflare Access at the edge + JWT verification (`jose`) in the Worker; `CurrentUser` service and `owner` column |
 | Data | D1 through `@effect/sql-d1` (`D1Client` → `SqlClient`) with `SqlSchema` typed rows; migrations in `migrations/` applied by `cf` |
 | URL state | TanStack Router `validateSearch` with `Schema.toStandardSchemaV1(TaskFilter)`, `loaderDeps`; server LIMIT/OFFSET + count |
-| Table | TanStack Table 8 (`useReactTable`, manual pagination) + TanStack Virtual; `/table` is `ssr: "data-only"` |
+| Table | TanStack Table 8 (`useReactTable`, manual pagination) + TanStack Virtual; `/table` is `ssr: "data-only"`, rows carry the same actions as the list |
 | Gate | TypeScript 7 + `@effect/tsgo`, Vitest 5, `effect-scan` strict, Playwright (system Chrome) |
 
 ## How the pieces meet
@@ -67,7 +69,7 @@ Then, in another shell:
 
 ```bash
 pnpm smoke                        # RPC CRUD + idempotent create + stale-version conflict
-pnpm e2e                          # real Chrome: 21 checks (SSR, hydration, lock, rollbacks, filters, table, CSRF, a11y, mobile, multi-tab)
+pnpm e2e                          # real Chrome: 23 checks (SSR, hydration, lock, rollbacks, filters, table + actions, CSRF, theme, a11y, mobile, multi-tab)
 UPDATE_ARIA=1 pnpm e2e            # intentionally update docs/form.aria.yml
 # Deployed: BASE_URL=https://effect-start.yansir.workers.dev pnpm e2e
 # (reads CF_ACCESS_CLIENT_ID/SECRET from the gitignored .dev.vars)
@@ -105,13 +107,15 @@ The E2E asserts, in order:
 12. **Pagination** — `?pageSize=1&page=2` renders the second page from D1.
 13. **Pagination clamp** — `?page=99` lands on the last page (derived from the live row count) instead of an empty page.
 14. **Table** — `/table` renders TanStack Table + Virtual rows.
-15. **Selective SSR** — no-JS `/table` does **not** contain the table; the component is client-only, the data is server-loaded.
-16. **Server route** — `/api/export` returns the authenticated user's CSV.
-17. **Telemetry** — `/api/telemetry` accepts a capped beacon and returns 204.
-18. **CSRF** — foreign `Origin`/`Referer` and cross-site/same-site `Sec-Fetch-Site` writes get 403; same-origin and header-less machine clients pass.
-19. **Axe** — no critical WCAG A/AA violations.
-20. **Mobile** — a 390px viewport has no horizontal overflow.
-21. **Multi-tab** — a second tab reloads after the first tab's mutation.
+15. **Table actions** — a table row's toggle persists, delete is offered, a locked row is frozen.
+16. **Selective SSR** — no-JS `/table` does **not** contain the table; the component is client-only, the data is server-loaded.
+17. **Server route** — `/api/export` returns the authenticated user's CSV.
+18. **Telemetry** — `/api/telemetry` accepts a capped beacon and returns 204.
+19. **CSRF** — foreign `Origin`/`Referer` and cross-site/same-site `Sec-Fetch-Site` writes get 403; same-origin and header-less machine clients pass.
+20. **Theme** — choosing Dark stores it; after a reload the boot script applies it before paint; no critical a11y violations in dark.
+21. **Axe** — no critical WCAG A/AA violations.
+22. **Mobile** — a 390px viewport has no horizontal overflow.
+23. **Multi-tab** — a second tab reloads after the first tab's mutation.
 
 `pnpm smoke` additionally covers the write invariants: the same `commandId` returns the same row, a stale `expectedVersion` yields `TaskConflict`, a locked row (seeded `seed-locked`, and one it locks itself) yields `TaskLocked`, and unlock restores it.
 
@@ -171,10 +175,17 @@ src/start.ts               request middleware: headers, log, Access gate -> cont
 src/web/api.ts             AtomRpc client, filterAtom/seedAtom/pageAtom, optimistic writes
 src/web/TaskRoute.tsx      route -> registry edge (URL filter + SSR seed)
 src/web/TaskFilters.tsx    toolbar (Pacer-debounced search, status) + pager
-src/web/TaskTable.tsx      TanStack Table + Virtual
+src/web/TaskTable.tsx      TanStack Table + Virtual, rows share useTaskActions
+src/web/TaskActions.tsx    useTaskActions + checkbox/lock/delete-dialog, shared by list and table
+src/web/theme.ts           theme preference: data-theme + localStorage + pre-paint boot script
+src/web/ThemeToggle.tsx    light/dark/system menu
+src/web/hydrated.ts        useHydrated (JS-only form stays disabled until hydrated)
+src/components/ui/         shadcn/ui components (generated by `shadcn add`, editable)
+src/lib/utils.ts           cn(): the one class-merging function
+src/app.css                Tailwind entry, light-dark() tokens, dark variant
 src/web/tasks-channel.ts   BroadcastChannel invalidation
 src/web/telemetry.ts       Web Vitals + uncaught error beacons
-src/web/TaskBoard.tsx      RHF form, optimistic list/table, one settle() for every write
+src/web/TaskBoard.tsx      RHF form, optimistic list/table, one track() for every write
 src/routes/index.tsx       SSR list page; search validation + loader
 src/routes/table.tsx       ssr: "data-only" table page
 src/routes/api/rpc.ts      Effect RPC web handler (per-request runtime: D1 + context.user)
@@ -263,7 +274,7 @@ For this boilerplate, all access goes through one `D1Client` per request: no ses
 - **Pagination total** comes from `COUNT(*) OVER()` in the same non-empty page query; a truly empty page falls back to one count so the client can clamp.
 - **Cross-tab invalidation** uses a singleton `BroadcastChannel`; a tab does not receive its own post. The receiving tab refreshes `pageAtom`.
 - **Overlapping writes**: if a write fails while another, successful write is still settling, the failed one does not roll back to a snapshot from before the success (that would resurrect a deleted row); the board shows the refetched server page instead, one round trip later.
-- **Delete is two-step** (Delete → Confirm/Cancel). The E2E exercises both the optimistic removal and the stale-version rollback through the confirm button.
+- **Delete is confirmed** in an `AlertDialog` (Delete → Delete/Keep). The E2E exercises both the optimistic removal and the stale-version rollback through it.
 - **CSP + CSRF**: HTTPS responses get a broad CSP (Start currently needs `'unsafe-inline'` for its inline boot scripts — not a nonce policy). CSRF is checked by provenance (`createCsrfMiddleware`): server-function calls and unsafe-method requests must be `Sec-Fetch-Site: same-origin` (or carry a same-origin `Origin`/`Referer`), else 403. Requests with none of those headers are machine clients (service token) and still need Access. The residual gap is a legacy browser that sends neither Fetch Metadata nor `Origin` on a cross-site POST; there the Access cookie's SameSite setting is the defence. (The earlier `pk_csrf` double-submit cookie was `SameSite=Strict` and only checked when present, so it was skipped in exactly the cross-site case.)
 - **Timeout**: the browser RPC fetch aborts after 15 seconds via `AbortSignal.timeout`; offline/slow networks surface as a normal typed failure.
 - **Telemetry**: Web Vitals, uncaught errors and unhandled rejections are beacons to `/api/telemetry`, which logs a capped body. It is a hook for APM/Sentry, not durable storage.
@@ -272,7 +283,9 @@ For this boilerplate, all access goes through one `D1Client` per request: no ses
 - **Local seed** writes the miniflare SQLite file directly because local D1 has no query endpoint (`sqlite3` required). Remote seeding is your migration/ops concern.
 - **Cache policy**: `pageAtom` does not revalidate on mount (the SSR seed is spent instead); it refetches on a URL filter change, after a successful write, on a stale-page failure, on another tab's write, and on Refresh. Its value is `{ filter, page }`: the list dims only while the rows on screen answer a different filter/page than the URL (a navigation is loading); a refetch of the same page after a write does not dim, only the Refresh icon spins. Optimistic create rows use a `tmp:` id and are disabled until the refreshed page replaces them. The cache holds the current URL page, not one page per filter.
 - **RPC runtime per request**: the RPC server is a forked fiber, and a Worker must not resolve one request's I/O from another's context, so `src/routes/api/rpc.ts` builds and disposes it per request and buffers the (small JSON) body before disposing. A streaming RPC would need disposal tied to stream completion.
-- **Table is read-only**: `/table` shows the current page with TanStack Table/Virtual and no row actions; the list page owns toggle/delete. It is `ssr: "data-only"`, so its data is server-loaded but the table renders on the client.
+- **Table rows have actions**: `/table` shows the current page with TanStack Table/Virtual; each row computes `useTaskActions` once and hands it to its checkbox and actions cells through context, so list and table share one implementation. It is `ssr: "data-only"`, so its data is server-loaded but the table renders on the client.
+- **Theme**: one preference (`light | dark | system`) in `localStorage`, mirrored on `<html data-theme>` by a pre-paint inline script; `system` follows the OS in CSS. Every color token is one `light-dark()` pair in `src/app.css`.
+- **Submit before hydration**: the create button stays disabled until React has hydrated (`useHydrated`); a native submit would put the fields in the URL and drop the task.
 - **SQL failures are defects**: `src/server/tasks.ts` uses `Effect.orDie` for `SqlError`; a broken statement has no meaningful recovery. Domain failures are the typed `TaskNotFound` / `TaskLocked` / `TaskConflict` union. A locked task refuses both toggle and delete; a stale `expectedVersion` is a conflict, not a silent overwrite. The E2E rollbacks use that conflict: another client locks and unlocks the row (version +2), so the tab's next write is stale.
 - **Migration 0003**: `version` + `command_id` + the unique `(owner, command_id)` index. Existing rows default to `version = 1`; new creates always supply a command id.
 - **Migration 0004**: rebuilds `tasks` so `owner` has no default (0002 needed `DEFAULT 'dev@local'` for `ADD COLUMN NOT NULL`), drops the redundant `created_at` index and indexes `(owner, created_at, id)` for the page order.

@@ -123,7 +123,12 @@ console.log("PASS hydration: 0 RPC requests on mount");
 
 // A platform-stable DOM/ARIA snapshot of the form (pixel screenshots are
 // intentionally not used: fonts and subpixel rendering differ across CI OSes).
-const ariaSnapshot = await page.locator('[data-testid="create-form"]').ariaSnapshot();
+// The due date defaults to "a week from today", so its value is masked: the
+// snapshot is the form's structure, not today's date.
+const ariaSnapshot = (await page.locator('[data-testid="create-form"]').ariaSnapshot()).replace(
+  /(textbox "Due"): \d{4}-\d{2}-\d{2}/,
+  "$1: <date>",
+);
 const ariaPath = new URL("../docs/form.aria.yml", import.meta.url);
 if (process.env.UPDATE_ARIA === "1") {
   fs.writeFileSync(ariaPath, ariaSnapshot);
@@ -215,7 +220,7 @@ const changeElsewhere = async (rowTitle) => {
 // 5. Optimistic toggle success.
 const createdRow = page.locator("li", { hasText: title });
 const createdId = (await createdRow.getAttribute("data-testid")).slice("task-".length);
-const createdToggle = createdRow.locator('input[type="checkbox"]');
+const createdToggle = createdRow.locator('[role="checkbox"]');
 await createdToggle.click();
 await page.waitForTimeout(120);
 assert.equal(await createdToggle.isChecked(), true, "the toggle must render optimistically");
@@ -337,8 +342,38 @@ assert.ok(
   (await tablePage.locator('[data-testid^="table-task-"]').count()) > 0,
   "the virtualized table must render rows",
 );
-await tablePage.close();
 console.log("PASS table: TanStack Table + Virtual");
+
+// 12b. The table rows carry the same actions as the list: toggle and delete.
+const tableToggle = tablePage.locator('[data-testid="table-task-seed-normal"] [role="checkbox"]');
+const tableToggled = tablePage.waitForResponse(
+  (response) =>
+    response.url().includes("/api/rpc") &&
+    (response.request().postData() ?? "").includes("ListTasks"),
+);
+await tableToggle.click();
+await tableToggled;
+assert.equal(await tableToggle.isChecked(), true, "the table toggle is persisted");
+const tableUntoggled = tablePage.waitForResponse(
+  (response) =>
+    response.url().includes("/api/rpc") &&
+    (response.request().postData() ?? "").includes("ListTasks"),
+);
+await tableToggle.click();
+await tableUntoggled;
+assert.equal(await tableToggle.isChecked(), false, "the table toggle reverts on a second click");
+assert.equal(
+  await tablePage.locator('[data-testid="table-task-seed-normal"] [data-testid="delete-seed-normal"]').count(),
+  1,
+  "table rows offer delete",
+);
+assert.equal(
+  await tablePage.locator('[data-testid="table-task-seed-locked"] [data-testid="delete-seed-locked"]').isDisabled(),
+  true,
+  "a locked table row cannot be deleted",
+);
+await tablePage.close();
+console.log("PASS table actions: toggle persists, delete offered, locked row frozen");
 
 // The data-only route must not put the table in the server HTML.
 const noJsTable = await browser.newContext({
@@ -401,6 +436,32 @@ assert.deepEqual(
   `critical a11y violations: ${JSON.stringify(critical, null, 2)}`,
 );
 console.log(`PASS a11y: ${a11y.violations.length} non-critical violation(s)`);
+
+// 15b. Theme: the toggle stores the choice and the boot script restores it
+// before paint on the next load.
+const themePage = await context.newPage();
+await themePage.goto(base, { waitUntil: "networkidle" });
+const lightBackground = await themePage.evaluate(() => getComputedStyle(document.body).backgroundColor);
+await themePage.click('[data-testid="theme-toggle"]');
+await themePage.click('[data-testid="theme-dark"]');
+assert.equal(await themePage.evaluate(() => document.documentElement.dataset.theme), "dark");
+await themePage.reload({ waitUntil: "domcontentloaded" });
+assert.equal(
+  await themePage.evaluate(() => document.documentElement.dataset.theme),
+  "dark",
+  "the stored theme is applied on load",
+);
+const darkBackground = await themePage.evaluate(() => getComputedStyle(document.body).backgroundColor);
+assert.notEqual(darkBackground, lightBackground, "dark changes the background token");
+const darkA11y = await new AxeBuilder({ page: themePage }).withTags(["wcag2a", "wcag2aa"]).analyze();
+assert.deepEqual(
+  darkA11y.violations.filter((violation) => violation.impact === "critical").map((v) => v.id),
+  [],
+  "no critical a11y violations in dark mode",
+);
+await themePage.evaluate(() => localStorage.removeItem("theme"));
+await themePage.close();
+console.log("PASS theme: dark persists across reload, a11y holds");
 
 // 16. A narrow viewport must not create horizontal overflow.
 const mobile = await browser.newContext({
