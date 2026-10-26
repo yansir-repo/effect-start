@@ -1,229 +1,156 @@
-import {
-  RegistryContext,
-  useAtomInitialValues,
-  useAtomSet,
-  useAtomValue,
-} from "@effect/atom-react";
+import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { effectTsResolver } from "@hookform/resolvers/effect-ts";
-import { Exit } from "effect";
-import { AsyncResult } from "effect/reactivity";
-import { useContext, useEffect, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
 import { useNavigate } from "@tanstack/react-router";
+import { DateTime, Exit, Option } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { useEffect, useRef, useState } from "react";
+import { useForm } from "react-hook-form";
+import { matchesQuery } from "../shared/query.ts";
 import {
   CreateTaskInput,
+  resolveQuery,
   type Priority,
   type Task,
   type TaskFilter,
-  type TaskPage,
 } from "../shared/tasks.ts";
-import {
-  createTaskOptimistic,
-  deleteTaskOptimistic,
-  loadTasks,
-  optimisticTasks,
-  tasksState,
-  toggleTask,
-  totalState,
-} from "./api.ts";
-import {
-  errorTag,
-  errorText,
-  isUnauthorized,
-  reloadForAuth,
-} from "./errors.ts";
-import { matchesTaskFilter } from "../shared/filter.ts";
-import { notifyTasksChanged, subscribeTasksChanged } from "./tasks-channel.ts";
-import { TaskFilters } from "./TaskFilters.tsx";
-import { TaskTable } from "./TaskTable.tsx";
+import { createTask, deleteTask, optimisticPage, pageAtom, toggleTask } from "./api.ts";
+import { failureMessage, isStale } from "./errors.ts";
 import { formatDue, priorityLabel } from "./format.ts";
+import { TaskPager, TaskToolbar } from "./TaskFilters.tsx";
+import { TaskTable } from "./TaskTable.tsx";
+import { notifyTasksChanged, subscribeTasksChanged } from "./tasks-channel.ts";
+
+export type BoardView = "list" | "table";
 
 type FormValues = typeof CreateTaskInput.Encoded;
 type SubmitValues = typeof CreateTaskInput.Type;
 
-const DEFAULTS: FormValues = {
-  title: "",
-  due: "2026-12-31",
-  priority: "medium",
-};
+/** How a finished write is reported. `true` iff it succeeded. */
+type Settle = (exit: Exit.Exit<unknown, unknown>) => boolean;
 
 export function TaskBoard({
-  initialPage,
   filter,
   to,
   view,
 }: {
-  readonly initialPage: TaskPage;
   readonly filter: TaskFilter;
   readonly to: "/" | "/table";
-  readonly view: "list" | "table";
+  readonly view: BoardView;
 }) {
-  useAtomInitialValues([
-    [tasksState, AsyncResult.success(initialPage.tasks)],
-    [totalState, initialPage.total],
-  ]);
-  const registry = useContext(RegistryContext);
-  const result = useAtomValue(optimisticTasks);
-  const total = useAtomValue(totalState);
-  const load = useAtomSet(loadTasks, { mode: "promiseExit" });
-  const setTotal = useAtomSet(totalState);
-  const adjustTotal = (delta: number): void =>
-    setTotal((value) => Math.max(0, value + delta));
+  const shown = useAtomValue(optimisticPage);
+  const source = useAtomValue(pageAtom);
+  const refresh = useAtomRefresh(pageAtom);
+  const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
-  const navigate = useNavigate();
-  const tasks = AsyncResult.isSuccess(result) ? result.value : [];
-  // A provisional row is only shown if it belongs on the current filtered page;
-  // otherwise a create under `status=done` would flash and then disappear.
-  const visibleTasks = tasks.filter(
-    (task) => !task.id.startsWith("tmp:") || matchesTaskFilter(task, filter),
-  );
 
-  // A new URL/filter gives a new loader page; replace the cache with it.
-  useEffect(() => {
-    registry.set(tasksState, AsyncResult.success(initialPage.tasks));
-    registry.set(totalState, initialPage.total);
-  }, [registry, initialPage]);
+  const page = Option.getOrUndefined(AsyncResult.value(shown));
+  const loadError = AsyncResult.isFailure(shown)
+    ? failureMessage(shown.cause, "Could not load tasks.")
+    : undefined;
 
-  const page = filter.page ?? 1;
-  const pageSize = filter.pageSize ?? 20;
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-
-  // Deleting the last row of the last page leaves `?page=2` with total 1.
-  useEffect(() => {
-    if (page > pages) {
-      void navigate({
-        to,
-        search: { ...filter, page: pages },
-        replace: true,
-      });
+  /** One report path for every write: message, stale-page refetch, other tabs. */
+  const settle: Settle = (exit) => {
+    if (Exit.isSuccess(exit)) {
+      setError(null);
+      notifyTasksChanged();
+      return true;
     }
-  }, [filter, navigate, page, pages, to]);
-
-  const reloadRef = useRef<() => Promise<void>>(() => Promise.resolve());
-  const reload = (): Promise<void> => {
-    setNotice(null);
-    setRefreshing(true);
-    return load(filter).then((exit) => {
-      setRefreshing(false);
-      if (Exit.isFailure(exit)) {
-        if (isUnauthorized(exit.cause)) {
-          reloadForAuth();
-          return;
-        }
-        setError(errorText(exit.cause));
-      } else {
-        setError(null);
-      }
-    });
+    setError(failureMessage(exit.cause) ?? null);
+    if (isStale(exit.cause)) refresh();
+    return false;
   };
 
-  reloadRef.current = reload;
-  useEffect(
-    () =>
-      subscribeTasksChanged(() => {
-        void reloadRef.current();
-      }),
-    [],
-  );
+  useEffect(() => subscribeTasksChanged(refresh), [refresh]);
+
+  // Clamp against the server's page, never the optimistic one: deleting the
+  // last row of the last page leaves `?page=N` past the end.
+  useEffect(() => {
+    if (!AsyncResult.isSuccess(source) || source.waiting) return;
+    const last = Math.max(1, Math.ceil(source.value.total / source.value.pageSize));
+    if (source.value.page > last) {
+      void navigate({ to, search: { ...filter, page: last }, replace: true });
+    }
+  }, [source, filter, navigate, to]);
+
+  const updating = source.waiting;
+  const query = resolveQuery(filter);
+  const filtered = query.q !== "" || query.status !== undefined;
 
   return (
     <main className="page">
-      <section className="intro">
-        <h1>Tasks</h1>
-        <p>
-          The list is server-rendered from D1, seeded into an Effect Atom cache,
-          and refreshed explicitly after each mutation.
+      <header className="page-head">
+        <h1>
+          Tasks
+          <span className="count" data-testid="task-count" aria-live="polite">
+            {page?.total ?? 0}
+          </span>
+        </h1>
+        <p className="lede">
+          Rendered on the server from D1, cached in an Effect Atom, written through Effect RPC.
         </p>
-      </section>
+      </header>
 
-      <TaskFilters filter={filter} total={total} to={to} />
-
-      <CreateTaskForm
-        filter={filter}
-        onAdjustTotal={adjustTotal}
-        onError={setError}
-        onNotice={setNotice}
-        onReload={reload}
-      />
+      <CreateTaskForm filter={filter} settle={settle} onNotice={setNotice} />
 
       {notice !== null && (
-        <p className="notice" data-testid="notice" role="status">
+        <p className="banner info" data-testid="notice" role="status">
           {notice}
-        </p>
-      )}
-
-      {error !== null && (
-        <p className="error" data-testid="error" role="alert">
-          {error}
-        </p>
-      )}
-
-      <section className="card">
-        <div className="row between">
-          <h2>
-            Your tasks{" "}
-            <span className="count" data-testid="task-count" aria-live="polite">
-              {total}
-            </span>
-          </h2>
-          <button
-            type="button"
-            className="ghost"
-            data-testid="refresh"
-            disabled={refreshing}
-            aria-busy={refreshing}
-            onClick={() => void reload()}
-          >
-            {refreshing ? "Refreshing…" : "Refresh"}
+          <button type="button" className="banner-close" aria-label="Dismiss" onClick={() => setNotice(null)}>
+            ×
           </button>
-        </div>
+        </p>
+      )}
+      {error !== null && (
+        <p className="banner danger" data-testid="error" role="alert">
+          {error}
+          <button type="button" className="banner-close" aria-label="Dismiss" onClick={() => setError(null)}>
+            ×
+          </button>
+        </p>
+      )}
 
-        {AsyncResult.isInitial(result) && (
-          <p data-testid="loading" aria-live="polite">
-            Loading…
-          </p>
+      <section className="sheet" aria-busy={updating} data-updating={updating || undefined}>
+        <TaskToolbar filter={filter} to={to} updating={updating} onRefresh={refresh} />
+
+        {loadError !== undefined && (
+          <div className="state" data-testid="load-error" role="alert">
+            <p>{loadError}</p>
+            <button type="button" className="button" onClick={refresh}>
+              Try again
+            </button>
+          </div>
         )}
-        {AsyncResult.isFailure(result) && (
-          <p className="error" data-testid="load-error" role="alert">
-            {errorText(result.cause, "Could not load tasks.")}
-          </p>
+        {page === undefined && loadError === undefined && (
+          <div className="state" data-testid="loading" aria-live="polite">
+            <span className="spinner" aria-hidden="true" /> Loading tasks…
+          </div>
         )}
-        {AsyncResult.isSuccess(result) && tasks.length === 0 && (
-          <p data-testid="empty" role="status">
-            No tasks yet. Add one above.
-          </p>
+        {page !== undefined && page.tasks.length === 0 && (
+          <div className="state" data-testid="empty" role="status">
+            <p className="state-title">{filtered ? "Nothing matches" : "No tasks yet"}</p>
+            <p>{filtered ? "Try another search or status." : "Add your first one above."}</p>
+          </div>
         )}
 
-        {view === "table" ? (
-          <TaskTable
-            tasks={visibleTasks}
-            total={total}
-            page={page}
-            pageSize={pageSize}
-          />
-        ) : (
-          <ul
-            className="tasks"
-            data-testid="tasks"
-            ref={listRef}
-            tabIndex={-1}
-            aria-label="Tasks"
-          >
-            {visibleTasks.map((task) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                onAdjustTotal={adjustTotal}
-                onDeleted={() => listRef.current?.focus()}
-                onError={setError}
-                onReload={reload}
-              />
-            ))}
-          </ul>
-        )}
+        {page !== undefined && page.tasks.length > 0 &&
+          (view === "table" ? (
+            <TaskTable tasks={page.tasks} total={page.total} page={page.page} pageSize={page.pageSize} />
+          ) : (
+            <ul className="tasks" data-testid="tasks" ref={listRef} tabIndex={-1} aria-label="Tasks">
+              {page.tasks.map((task) => (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  settle={settle}
+                  onDeleted={() => listRef.current?.focus()}
+                />
+              ))}
+            </ul>
+          ))}
+
+        {page !== undefined && <TaskPager page={page} filter={filter} to={to} />}
       </section>
     </main>
   );
@@ -231,189 +158,134 @@ export function TaskBoard({
 
 function TaskRow({
   task,
-  onAdjustTotal,
-  onError,
-  onReload,
+  settle,
   onDeleted,
 }: {
   readonly task: Task;
-  readonly onAdjustTotal: (delta: number) => void;
-  readonly onError: (message: string | null) => void;
-  readonly onReload: () => Promise<void>;
+  readonly settle: Settle;
   readonly onDeleted: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
-  const toggle = useAtomSet(toggleTask, { mode: "promiseExit" });
-  const remove = useAtomSet(deleteTaskOptimistic, { mode: "promiseExit" });
-  const pending = task.id.startsWith("tmp:");
+  const toggle = useAtomSet(toggleTask(task.id), { mode: "promiseExit" });
+  const remove = useAtomSet(deleteTask(task.id), { mode: "promiseExit" });
+  // One write per row at a time: the next CAS needs the version this one makes.
+  const toggling = useAtomValue(toggleTask(task.id)).waiting;
+  const deleting = useAtomValue(deleteTask(task.id)).waiting;
+  const writing = toggling || deleting;
+  const provisional = task.id.startsWith("tmp:");
+  const disabled = provisional || writing;
 
-  const onToggle = (): Promise<void> => {
-    onError(null);
-    return toggle({
-      payload: { id: task.id, expectedVersion: task.version },
-    }).then((exit) => {
-      if (Exit.isFailure(exit)) {
-        if (isUnauthorized(exit.cause)) {
-          reloadForAuth();
-          return;
-        }
-        onError(errorText(exit.cause));
-        const tag = errorTag(exit.cause);
-        if (tag === "TaskConflict" || tag === "TaskNotFound") {
-          return onReload().then(() => onError(errorText(exit.cause)));
-        }
-        return;
-      }
-      return onReload().then(() => {
-        notifyTasksChanged();
-      });
+  const onDelete = () =>
+    remove(task.version).then((exit) => {
+      setConfirming(false);
+      if (settle(exit)) onDeleted();
     });
-  };
-
-  const onDelete = (): Promise<void> => {
-    onError(null);
-    onAdjustTotal(-1);
-    return remove({
-      payload: { id: task.id, expectedVersion: task.version },
-    }).then((exit) => {
-      if (Exit.isFailure(exit)) {
-        onAdjustTotal(1);
-        setConfirming(false);
-        if (isUnauthorized(exit.cause)) {
-          reloadForAuth();
-          return;
-        }
-        onError(errorText(exit.cause));
-        const tag = errorTag(exit.cause);
-        if (tag === "TaskConflict" || tag === "TaskNotFound") {
-          return onReload().then(() => {
-            onDeleted();
-            onError(errorText(exit.cause));
-          });
-        }
-        return;
-      }
-      return onReload().then(() => {
-        notifyTasksChanged();
-        onDeleted();
-      });
-    });
-  };
 
   return (
     <li
-      className={`task${task.done ? " done" : ""}${task.locked ? " locked" : ""}`}
+      className="task"
+      data-done={task.done || undefined}
+      data-locked={task.locked || undefined}
+      data-provisional={provisional || undefined}
       data-testid={`task-${task.id}`}
     >
       <input
         type="checkbox"
+        className="check"
         checked={task.done}
         aria-label={`Toggle ${task.title}`}
         data-testid={`toggle-${task.id}`}
-        disabled={pending}
-        onChange={() => void onToggle()}
+        disabled={disabled}
+        onChange={() => void toggle(task.version).then(settle)}
       />
       <div className="task-body">
         <span className="task-title" data-testid="task-title">
           {task.title}
         </span>
-        <span className="meta">
-          Due {formatDue(task.due)} · {priorityLabel[task.priority]}
-          {task.locked ? " · locked" : ""}
-          {pending ? " · saving…" : ""}
+        <span className="task-meta">
+          <span className={`priority priority-${task.priority}`}>{priorityLabel[task.priority]}</span>
+          <span>Due {formatDue(task.due)}</span>
+          {task.locked && <span className="tag">Locked</span>}
+          {provisional && <span className="tag saving">Saving…</span>}
         </span>
       </div>
-      {confirming ? (
-        <span className="confirm-actions">
+      <div className="task-actions">
+        {confirming ? (
+          <>
+            <button
+              type="button"
+              className="button danger small"
+              aria-label={`Confirm delete ${task.title}`}
+              data-testid={`confirm-delete-${task.id}`}
+              disabled={disabled}
+              onClick={() => void onDelete()}
+            >
+              Delete
+            </button>
+            <button
+              type="button"
+              className="button ghost small"
+              data-testid={`cancel-delete-${task.id}`}
+              onClick={() => setConfirming(false)}
+            >
+              Keep
+            </button>
+          </>
+        ) : (
           <button
             type="button"
-            className="ghost danger"
-            aria-label={`Confirm delete ${task.title}`}
-            data-testid={`confirm-delete-${task.id}`}
-            disabled={pending}
-            onClick={() => void onDelete()}
+            className="icon-button"
+            aria-label={`Delete ${task.title}`}
+            title="Delete"
+            data-testid={`delete-${task.id}`}
+            disabled={disabled}
+            onClick={() => setConfirming(true)}
           >
-            Confirm
+            <TrashIcon />
           </button>
-          <button
-            type="button"
-            className="ghost"
-            data-testid={`cancel-delete-${task.id}`}
-            disabled={pending}
-            onClick={() => setConfirming(false)}
-          >
-            Cancel
-          </button>
-        </span>
-      ) : (
-        <button
-          type="button"
-          className="ghost danger"
-          aria-label={`Delete ${task.title}`}
-          data-testid={`delete-${task.id}`}
-          disabled={pending}
-          onClick={() => setConfirming(true)}
-        >
-          Delete
-        </button>
-      )}
+        )}
+      </div>
     </li>
   );
 }
 
+/** A week out, as the `<input type="date">` value. */
+const defaultDue = (): string => DateTime.formatIsoDate(DateTime.add(DateTime.nowUnsafe(), { days: 7 }));
+
 function CreateTaskForm({
   filter,
-  onAdjustTotal,
-  onError,
+  settle,
   onNotice,
-  onReload,
 }: {
   readonly filter: TaskFilter;
-  readonly onAdjustTotal: (delta: number) => void;
-  readonly onError: (message: string | null) => void;
+  readonly settle: Settle;
   readonly onNotice: (message: string | null) => void;
-  readonly onReload: () => Promise<void>;
 }) {
-  const create = useAtomSet(createTaskOptimistic, { mode: "promiseExit" });
+  const create = useAtomSet(createTask, { mode: "promiseExit" });
+  const [defaults] = useState<FormValues>(() => ({ title: "", due: defaultDue(), priority: "medium" }));
   const inFlight = useRef(false);
   const form = useForm<FormValues, unknown, SubmitValues>({
     resolver: effectTsResolver(CreateTaskInput, undefined, { mode: "async" }),
-    defaultValues: DEFAULTS,
+    defaultValues: defaults,
     mode: "onSubmit",
   });
 
-  const onSubmit = form.handleSubmit((values) => {
+  const onSubmit = form.handleSubmit((input) => {
     // A ref is synchronous; `isSubmitting` alone can lose a fast double click.
     if (inFlight.current) return;
     inFlight.current = true;
-    // Clear the form with the optimistic row, not after the reload.
-    const previous = form.getValues();
-    onError(null);
+    const typed = form.getValues();
     onNotice(null);
-    const matches = matchesTaskFilter({ title: values.title, done: false }, filter);
-    if (matches) onAdjustTotal(1);
-    form.reset(DEFAULTS);
-    return create({
-      payload: { input: values, commandId: crypto.randomUUID() },
-    })
+    // Clear the form with the optimistic row, not after the reload.
+    form.reset({ ...defaults, due: typed.due, priority: typed.priority });
+    return create({ input, commandId: crypto.randomUUID(), filter })
       .then((exit) => {
-        if (Exit.isFailure(exit)) {
-          if (matches) onAdjustTotal(-1);
-          if (isUnauthorized(exit.cause)) {
-            reloadForAuth();
-            return;
-          }
-          onError(errorText(exit.cause));
-          // The optimistic row is rolled back; give the typed values back.
-          form.reset(previous);
-          return;
+        if (!settle(exit)) {
+          // The provisional row rolled back; give the typed values back.
+          form.reset(typed);
+        } else if (Exit.isSuccess(exit) && !matchesQuery(exit.value, resolveQuery(filter))) {
+          onNotice("Task created — it is hidden by the current filter.");
         }
-        return onReload().then(() => {
-          notifyTasksChanged();
-          if (!matchesTaskFilter(exit.value, filter)) {
-            onNotice("Task created, but it is hidden by the current filter.");
-          }
-        });
       })
       .finally(() => {
         inFlight.current = false;
@@ -421,82 +293,75 @@ function CreateTaskForm({
   });
 
   const errors = form.formState.errors;
+  const fieldError = (name: keyof FormValues) =>
+    errors[name]?.message !== undefined ? (
+      <small className="field-error" id={`${name}-error`} data-testid={`${name}-error`} role="alert">
+        {errors[name].message}
+      </small>
+    ) : null;
+  const invalid = (name: keyof FormValues) => ({
+    "aria-invalid": errors[name] ? true : undefined,
+    "aria-describedby": errors[name] ? `${name}-error` : undefined,
+  });
 
   return (
     <form
-      className="card form"
+      className="composer"
+      data-testid="create-form"
+      aria-label="New task"
       aria-busy={form.formState.isSubmitting}
       onSubmit={(event) => void onSubmit(event)}
     >
-      <h2>New task</h2>
-      <div className="grid">
-        <label className="field">
-          <span>Title</span>
-          <input
-            {...form.register("title")}
-            data-testid="title"
-            placeholder="Ship the boilerplate"
-            autoComplete="off"
-            aria-invalid={errors.title ? true : undefined}
-            aria-describedby={errors.title ? "title-error" : undefined}
-          />
-          {errors.title?.message !== undefined && (
-            <small className="error" id="title-error" data-testid="title-error" role="alert">
-              {errors.title.message}
-            </small>
-          )}
-        </label>
-
-        <label className="field">
-          <span>Due</span>
-          <input
-            {...form.register("due")}
-            data-testid="due"
-            type="date"
-            aria-invalid={errors.due ? true : undefined}
-            aria-describedby={errors.due ? "due-error" : undefined}
-          />
-          {errors.due?.message !== undefined && (
-            <small className="error" id="due-error" data-testid="due-error" role="alert">
-              {errors.due.message}
-            </small>
-          )}
-        </label>
-
-        <label className="field">
-          <span>Priority</span>
-          <select
-            {...form.register("priority")}
-            data-testid="priority"
-            aria-invalid={errors.priority ? true : undefined}
-            aria-describedby={errors.priority ? "priority-error" : undefined}
-          >
-            {(Object.keys(priorityLabel) as ReadonlyArray<Priority>).map((key) => (
-              <option key={key} value={key}>
-                {priorityLabel[key]}
-              </option>
-            ))}
-          </select>
-          {errors.priority?.message !== undefined && (
-            <small
-              className="error"
-              id="priority-error"
-              data-testid="priority-error"
-              role="alert"
-            >
-              {errors.priority.message}
-            </small>
-          )}
-        </label>
-      </div>
+      <label className="field field-title">
+        <span className="field-label">Title</span>
+        <input
+          {...form.register("title")}
+          {...invalid("title")}
+          data-testid="title"
+          placeholder="What needs doing?"
+          autoComplete="off"
+        />
+        {fieldError("title")}
+      </label>
+      <label className="field">
+        <span className="field-label">Due</span>
+        <input {...form.register("due")} {...invalid("due")} data-testid="due" type="date" />
+        {fieldError("due")}
+      </label>
+      <label className="field">
+        <span className="field-label">Priority</span>
+        <select {...form.register("priority")} {...invalid("priority")} data-testid="priority">
+          {(Object.keys(priorityLabel) as ReadonlyArray<Priority>).map((key) => (
+            <option key={key} value={key}>
+              {priorityLabel[key]}
+            </option>
+          ))}
+        </select>
+        {fieldError("priority")}
+      </label>
       <button
         type="submit"
-        className="primary"
+        className="button primary"
         data-testid="create-submit"
         disabled={form.formState.isSubmitting}
       >
         {form.formState.isSubmitting ? "Adding…" : "Add task"}
       </button>
     </form>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <path
+        d="M6 2.75h4M2.75 4.5h10.5M4.25 4.5l.6 8.1a1 1 0 0 0 1 .9h4.3a1 1 0 0 0 1-.9l.6-8.1"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }

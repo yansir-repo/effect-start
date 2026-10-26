@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Schema, SchemaTransformation } from "effect";
 
 /** The three priorities, a closed set shared by the form, the RPC and D1. */
 export const Priority = Schema.Literals(["low", "medium", "high"]);
@@ -25,9 +25,25 @@ export type Task = typeof Task.Type;
 
 export const TaskList = Schema.Array(Task);
 
+/**
+ * Text that is trimmed by decoding. The constraints live on the wire (encoded)
+ * side, so the contract snapshot shows them; "contains a non-space character"
+ * is exactly "non-empty after trim", so the decoded side needs no second check
+ * and no caller trims again.
+ */
+const TrimmedText = (encoded: Schema.String) =>
+  encoded.pipe(Schema.decodeTo(Schema.Trimmed, SchemaTransformation.trim()));
+
+export const Title = TrimmedText(
+  Schema.String.check(
+    Schema.isMaxLength(120),
+    Schema.isPattern(/\S/, { message: "Enter a title" }),
+  ),
+);
+
 /** The form/RPC input: `due` arrives as a string and is decoded into a Date. */
 export const CreateTaskInput = Schema.Struct({
-  title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+  title: Title,
   due: Schema.DateFromString,
   priority: Priority,
 });
@@ -66,10 +82,13 @@ export const DeleteTaskInput = Schema.Struct({
 });
 export type DeleteTaskInput = typeof DeleteTaskInput.Type;
 
+export const TaskStatus = Schema.Literals(["open", "done"]);
+export type TaskStatus = typeof TaskStatus.Type;
+
 /** URL/filter state; every field is optional so `validateSearch` can hand it through. */
 export const TaskFilter = Schema.Struct({
-  status: Schema.optional(Schema.Literals(["open", "done"])),
-  q: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
+  status: Schema.optional(TaskStatus),
+  q: Schema.optional(TrimmedText(Schema.String.check(Schema.isMaxLength(120)))),
   page: Schema.optional(
     Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)),
   ),
@@ -92,12 +111,22 @@ export type TaskPage = typeof TaskPage.Type;
 
 export const DEFAULT_PAGE_SIZE = 20;
 
-/** Normalize the optional URL fields once, at the server boundary. */
-export const normalizeFilter = (filter: TaskFilter) => ({
+/**
+ * A decoded filter with its defaults applied. The schema already enforced the
+ * bounds and trimmed `q`; this only fills the absent fields, once.
+ */
+export interface TaskQuery {
+  readonly status: TaskStatus | undefined;
+  readonly q: string;
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+export const resolveQuery = (filter: TaskFilter): TaskQuery => ({
   status: filter.status,
-  q: filter.q?.trim() ?? "",
-  page: Math.max(1, Math.trunc(filter.page ?? 1)),
-  pageSize: Math.min(100, Math.max(1, Math.trunc(filter.pageSize ?? DEFAULT_PAGE_SIZE))),
+  q: filter.q ?? "",
+  page: filter.page ?? 1,
+  pageSize: filter.pageSize ?? DEFAULT_PAGE_SIZE,
 });
 
 /**

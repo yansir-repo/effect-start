@@ -14,7 +14,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright-core";
-import { TasksRpcs } from "../src/server/rpc.ts";
+import { TasksRpcs } from "../src/shared/rpc.ts";
 import { accessHeaders } from "./access-env.mjs";
 
 const base = process.env.BASE_URL ?? "http://localhost:5173";
@@ -118,7 +118,7 @@ console.log("PASS hydration: 0 RPC requests on mount");
 
 // A platform-stable DOM/ARIA snapshot of the form (pixel screenshots are
 // intentionally not used: fonts and subpixel rendering differ across CI OSes).
-const ariaSnapshot = await page.locator("form.card.form").ariaSnapshot();
+const ariaSnapshot = await page.locator('[data-testid="create-form"]').ariaSnapshot();
 const ariaPath = new URL("../docs/form.aria.yml", import.meta.url);
 if (process.env.UPDATE_ARIA === "1") {
   fs.writeFileSync(ariaPath, ariaSnapshot);
@@ -206,8 +206,15 @@ assert.equal(
 );
 console.log("PASS optimistic rollback: locked task reverts");
 
-// 7. Optimistic delete.
+// 7. Optimistic delete, then the refetch it triggers. Waiting for that
+// ListTasks matters: a write that overlaps a successful one rolls back to the
+// refetched server page, not to a snapshot from before the success.
 await createdRow.locator('[data-testid^="delete-"]').click();
+const deleteRefetch = page.waitForResponse(
+  (response) =>
+    response.url().includes("/api/rpc") &&
+    (response.request().postData() ?? "").includes("ListTasks"),
+);
 await page.locator('[data-testid^="confirm-delete-"]').click();
 await page.waitForTimeout(120);
 assert.equal(
@@ -223,6 +230,7 @@ await page.waitForFunction(
   title,
   { timeout: 10_000 },
 );
+await deleteRefetch;
 console.log("PASS optimistic delete + ListTasks invalidation");
 
 // 8. Delete rollback on a locked row.
@@ -263,12 +271,19 @@ assert.match(await page.locator('[data-testid="page-info"]').innerText(), /Page 
 assert.equal(await page.locator('[data-testid="task-title"]').count(), 1);
 console.log("PASS pagination: page 2 with pageSize=1");
 
-// 11. An out-of-range page is clamped back to the last page.
+// 11. An out-of-range page is clamped back to the last page. With
+// pageSize=1 the last page is the row count, whatever rows the DB holds.
+const { total: lastPage } = await rpc((client) => client.ListTasks({ pageSize: 1 }));
+assert.ok(lastPage < 99, "the clamp test needs fewer than 99 rows");
 await page.goto(`${base}/?pageSize=1&page=99`, { waitUntil: "networkidle" });
-await page.waitForTimeout(800);
-assert.equal(new URL(page.url()).searchParams.get("page"), "2");
-assert.match(await page.locator('[data-testid="page-info"]').innerText(), /Page 2/);
-console.log("PASS pagination clamp: page=99 -> last page 2");
+await page.waitForURL((url) => url.searchParams.get("page") === String(lastPage), {
+  timeout: 5_000,
+});
+assert.match(
+  await page.locator('[data-testid="page-info"]').innerText(),
+  new RegExp(`Page ${lastPage} of ${lastPage}`),
+);
+console.log(`PASS pagination clamp: page=99 -> last page ${lastPage}`);
 
 // 12. TanStack Table + Virtual on the selective-SSR route.
 const tablePage = await context.newPage();
@@ -311,6 +326,23 @@ const telemetry = await fetch(`${base}/api/telemetry`, {
 });
 assert.equal(telemetry.status, 204);
 console.log("PASS telemetry: 204");
+
+// CSRF is request provenance: a browser-stamped cross-site or foreign-origin
+// write is refused before auth; a machine client (no Origin, no Fetch
+// Metadata — like the RPC client above) is let through to the Access check.
+const write = (headers) =>
+  fetch(`${base}/api/telemetry`, {
+    method: "POST",
+    headers: { ...access, "content-type": "application/json", ...headers },
+    body: "{}",
+  }).then((response) => response.status);
+assert.equal(await write({ origin: "https://evil.example" }), 403, "foreign Origin");
+assert.equal(await write({ "sec-fetch-site": "cross-site" }), 403, "cross-site fetch");
+assert.equal(await write({ "sec-fetch-site": "same-site" }), 403, "same-site, other origin");
+assert.equal(await write({ referer: "https://evil.example/x" }), 403, "foreign Referer");
+assert.equal(await write({ "sec-fetch-site": "same-origin" }), 204, "same-origin");
+assert.equal(await write({}), 204, "machine client");
+console.log("PASS csrf: cross-site writes 403, same-origin and machine clients pass");
 
 // 15. Browser accessibility gate (critical violations).
 const a11y = await new AxeBuilder({ page })

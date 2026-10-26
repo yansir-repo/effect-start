@@ -1,13 +1,5 @@
-import { createMiddleware, createStart } from "@tanstack/react-start";
+import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
 import { requireUser } from "./server/access.ts";
-
-const CSRF_COOKIE = "pk_csrf";
-
-const cookieValue = (request: Request, name: string): string | undefined => {
-  const cookie = request.headers.get("cookie") ?? "";
-  const match = new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(cookie);
-  return match?.[1];
-};
 
 const withSecurityHeaders = (request: Request, response: Response): Response => {
   const headers = new Headers(response.headers);
@@ -29,19 +21,6 @@ const withSecurityHeaders = (request: Request, response: Response): Response => 
   if (https) {
     headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
   }
-  // Double-submit CSRF cookie: readable by the client, checked against the
-  // `x-csrf-token` header only for the cookie-authenticated RPC endpoint.
-  if (
-    request.method === "GET" &&
-    !url.pathname.startsWith("/api/") &&
-    cookieValue(request, CSRF_COOKIE) === undefined
-  ) {
-    const secure = https ? "; Secure" : "";
-    headers.append(
-      "set-cookie",
-      `${CSRF_COOKIE}=${crypto.randomUUID()}; Path=/; SameSite=Strict${secure}`,
-    );
-  }
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -52,7 +31,8 @@ const withSecurityHeaders = (request: Request, response: Response): Response => 
 /**
  * Request middleware: security headers wrap every response, then a log line
  * and the Worker-side Access check. The edge redirects browsers to the Access
- * login; this gate is the defense-in-depth for direct requests.
+ * login; this gate is the defense-in-depth for direct requests, and it hands
+ * the verified user to everything downstream.
  */
 const securityHeaders = createMiddleware({ type: "request" }).server(
   ({ next, request }) =>
@@ -68,26 +48,44 @@ const logRequest = createMiddleware({ type: "request" }).server(({ next, request
   return next();
 });
 
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * CSRF is the request's provenance, not a token. Failure model: a page on
+ * another origin makes the victim's browser send a state-changing request that
+ * carries the Access cookie. The browser itself stamps that request with
+ * `Sec-Fetch-Site: cross-site|same-site` (or, without Fetch Metadata, a foreign
+ * `Origin`/`Referer`), and the attacker's page cannot remove or forge either,
+ * so anything that is not `same-origin` gets 403 before auth runs.
+ *
+ * A request with none of the three headers is not browser-originated (every
+ * browser with Fetch Metadata or Origin-on-POST sends them), so it is allowed
+ * through to `requireUser`: it is a machine client (`curl`, the E2E/smoke RPC
+ * client, an Access service token) that must hold its own credential. The
+ * residual gap is a legacy browser that sends neither Fetch Metadata nor
+ * `Origin` on a cross-site POST; there the only defence is the SameSite
+ * attribute configured on the Access application's `CF_Authorization` cookie.
+ *
+ * Scope: every server-function call (Start's RPC transport, any method) and
+ * every unsafe method on any route, which covers `/api/rpc` and
+ * `/api/telemetry`. Safe-method page/route loads are not checked: they are
+ * read-only, and cross-origin reads are already blocked by the absent CORS.
+ */
+const csrf = createCsrfMiddleware({
+  filter: ({ handlerType, request }) =>
+    handlerType === "serverFn" || !SAFE_METHODS.has(request.method),
+  allowRequestsWithoutOriginCheck: true,
+});
+
 const requireAccess = createMiddleware({ type: "request" }).server(({ next, request }) => {
-  const url = new URL(request.url);
-  const origin = request.headers.get("origin");
-  if (origin !== null && origin !== url.origin) {
-    return new Response("Forbidden", { status: 403 });
-  }
-  // Cookie-authenticated browser RPC must echo the double-submit token. Machine
-  // clients (service token, no cookie) intentionally skip this check.
-  if (url.pathname.startsWith("/api/rpc") && request.method !== "GET") {
-    const cookie = cookieValue(request, CSRF_COOKIE);
-    if (cookie !== undefined && request.headers.get("x-csrf-token") !== cookie) {
-      return new Response("Forbidden", { status: 403 });
-    }
-  }
+  // The one place a request becomes a `User`: routes and server functions read
+  // `context.user` instead of verifying the JWT again.
   return requireUser(request).then(
-    () => next(),
+    (user) => next({ context: { user } }),
     () => new Response("Unauthorized", { status: 401 }),
   );
 });
 
 export const startInstance = createStart(() => ({
-  requestMiddleware: [securityHeaders, logRequest, requireAccess],
+  requestMiddleware: [securityHeaders, logRequest, csrf, requireAccess],
 }));

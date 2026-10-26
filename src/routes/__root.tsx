@@ -26,8 +26,12 @@ export const Route = createRootRoute({
   component: RootDocument,
   notFoundComponent: () => (
     <main className="page">
-      <h1>Not found</h1>
-      <a href="/">Back to tasks</a>
+      <div className="state">
+        <p className="state-title">Not found</p>
+        <a className="button" href="/">
+          Back to tasks
+        </a>
+      </div>
     </main>
   ),
 });
@@ -43,16 +47,23 @@ function RootDocument(): ReactNode {
       </head>
       <body>
         <header className="topbar">
-          <a className="brand" href="/">
-            effect-start
-          </a>
-          <span className="tagline">SSR · Effect Schema · Effect RPC · Effect Atom</span>
-          <nav className="nav">
-            <Link to="/" activeOptions={{ exact: true }}>
-              List
-            </Link>
-            <Link to="/table">Table</Link>
-          </nav>
+          <div className="topbar-inner">
+            <a className="brand" href="/">
+              <span className="brand-mark" aria-hidden="true" />
+              effect-start
+            </a>
+            <nav className="tabs" aria-label="View">
+              <Link to="/" activeOptions={{ exact: true, includeSearch: false }}>
+                List
+              </Link>
+              <Link to="/table" activeOptions={{ includeSearch: false }}>
+                Table
+              </Link>
+            </nav>
+            <a className="export" href="/api/export" download>
+              Export CSV
+            </a>
+          </div>
         </header>
         <Outlet />
         <Scripts />

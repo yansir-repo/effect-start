@@ -23,13 +23,19 @@ const columns: ColumnDef<Task>[] = [
   {
     accessorKey: "priority",
     header: "Priority",
-    cell: ({ row }) => priorityLabel[row.original.priority],
+    cell: ({ row }) => (
+      <span className={`priority priority-${row.original.priority}`}>
+        {priorityLabel[row.original.priority]}
+      </span>
+    ),
   },
   {
     id: "status",
     header: "Status",
-    cell: ({ row }) =>
-      row.original.done ? "Done" : row.original.locked ? "Locked" : "Open",
+    cell: ({ row }) => {
+      const status = row.original.done ? "Done" : row.original.locked ? "Locked" : "Open";
+      return <span className={`tag tag-${status.toLowerCase()}`}>{status}</span>;
+    },
   },
 ];
 

@@ -1,10 +1,10 @@
 /**
- * Server/client boundary gate.
+ * Source-level policy gate: where Effect programs are run and where server
+ * functions are declared.
  *
- * The one Vite failure this repo has hit is a top-level `cloudflare:workers`
- * import reaching the client bundle. Keep the executable edges and the server
- * function stub explicit, so that class of error fails a gate instead of a dev
- * server.
+ * "Server-only code stays out of the browser" is not checked here: a regex
+ * over sources cannot see re-exports or dynamic imports. `vite.config.ts`
+ * checks it on the client bundle's real module graph during `pnpm build`.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -24,28 +24,14 @@ const relative = (file) => path.relative(root, file).split(path.sep).join("/");
 
 const rules = [
   {
-    name: "cloudflare:workers only in server-only modules",
-    pattern: /from\s+["']cloudflare:workers["']/g,
-    allowed: new Set([
-      "src/routes/api/rpc.ts",
-      "src/server/access.ts",
-      "src/server/export-run.ts",
-      "src/server/tasks-run.ts",
-    ]),
-  },
-  {
-    name: "@tanstack/react-start/server only in the SSR preload edge",
-    pattern: /from\s+["']@tanstack\/react-start\/server["']/g,
-    allowed: new Set(["src/server/tasks-run.ts"]),
-  },
-  {
     name: "createServerFn only in the SSR preload stub",
     pattern: /\bcreateServerFn\s*\(/g,
     allowed: new Set(["src/server/tasks-fn.ts"]),
   },
   {
+    // Every runner: runPromise, runPromiseExit, runSync, runSyncExit, runFork, …
     name: "Effect.run* only in declared executable edges",
-    pattern: /\bEffect\.run(?:Promise|Sync|Fork|Callback)\s*\(/g,
+    pattern: /\bEffect\.run\w*|\bimport\s*\{[^}]*\brun\w*[^}]*\}\s*from\s*["']effect\/Effect["']/g,
     allowed: new Set(["src/server/tasks-run.ts", "src/server/export-run.ts"]),
   },
 ];
@@ -70,4 +56,4 @@ if (violations.length > 0) {
   process.exit(1);
 }
 
-console.log("boundaries: 4 rules passed");
+console.log(`boundaries: ${rules.length} rules passed`);

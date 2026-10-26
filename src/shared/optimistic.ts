@@ -1,22 +1,40 @@
-import type { Task } from "./tasks.ts";
+import { matchesQuery } from "./query.ts";
+import type { Task, TaskPage, TaskQuery } from "./tasks.ts";
 
-/** The optimistic reducer, pure so it can be tested without a registry. */
-export const toggleTaskInList = (
-  tasks: ReadonlyArray<Task>,
-  id: string,
-): ReadonlyArray<Task> =>
-  tasks.map((task) =>
-    task.id === id
-      ? { ...task, done: !task.done, version: task.version + 1 }
-      : task,
-  );
+/**
+ * Optimistic reducers over a whole page, so rows and `total` move together and
+ * roll back together. They are pure and unit-tested; the cache applies them
+ * through `Atom.optimisticFn`.
+ */
 
-export const removeTaskFromList = (
-  tasks: ReadonlyArray<Task>,
-  id: string,
-): ReadonlyArray<Task> => tasks.filter((task) => task.id !== id);
+export const togglePage = (page: TaskPage, id: string): TaskPage => ({
+  ...page,
+  tasks: page.tasks.map((task) =>
+    task.id === id ? { ...task, done: !task.done, version: task.version + 1 } : task,
+  ),
+});
 
-export const replaceTaskInList = (
-  tasks: ReadonlyArray<Task>,
-  next: Task,
-): ReadonlyArray<Task> => tasks.map((task) => (task.id === next.id ? next : task));
+export const removeFromPage = (page: TaskPage, id: string): TaskPage =>
+  page.tasks.some((task) => task.id === id)
+    ? { ...page, tasks: page.tasks.filter((task) => task.id !== id), total: page.total - 1 }
+    : page;
+
+/**
+ * A new row sorts last (`created_at, id`), so in the filtered sequence it takes
+ * index `total`. It counts toward `total` iff it matches the query, and it is
+ * on this page iff that index falls inside the page's window.
+ */
+export const insertIntoPage = (
+  page: TaskPage,
+  task: Task,
+  query: Pick<TaskQuery, "status" | "q">,
+): TaskPage => {
+  if (!matchesQuery(task, query)) return page;
+  const start = (page.page - 1) * page.pageSize;
+  const onPage = page.total >= start && page.total < start + page.pageSize;
+  return {
+    ...page,
+    tasks: onPage ? [...page.tasks, task] : page.tasks,
+    total: page.total + 1,
+  };
+};

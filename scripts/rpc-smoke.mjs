@@ -1,7 +1,7 @@
 import { Effect, Exit, Layer } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { RpcClient, RpcSerialization } from "effect/rpc";
-import { TasksRpcs } from "../src/server/rpc.ts";
+import { TasksRpcs } from "../src/shared/rpc.ts";
 import { accessHeaders } from "./access-env.mjs";
 
 const url = process.env.BASE_URL ?? "http://localhost:5173";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { removeTaskFromList, replaceTaskInList, toggleTaskInList } from "./optimistic.ts";
-import type { Task } from "./tasks.ts";
+import { insertIntoPage, removeFromPage, togglePage } from "./optimistic.ts";
+import type { Task, TaskPage } from "./tasks.ts";
 
 const base: Task = {
   id: "a",
@@ -13,22 +13,42 @@ const base: Task = {
   createdAt: "2026-01-01T00:00:00.000Z",
 };
 const other: Task = { ...base, id: "b", title: "B" };
+const page = (tasks: ReadonlyArray<Task>, total: number, n = 1, size = 2): TaskPage => ({
+  tasks,
+  total,
+  page: n,
+  pageSize: size,
+});
+const all = { status: undefined, q: "" };
 
-describe("optimistic task reducers", () => {
-  it("toggles only the matching task", () => {
-    const next = toggleTaskInList([base, other], "a");
-    expect(next[0]?.done).toBe(true);
-    expect(next[0]?.version).toBe(2);
-    expect(next[1]?.done).toBe(false);
-    expect(next[1]?.version).toBe(1);
+describe("optimistic page reducers", () => {
+  it("toggles only the matching task and bumps its version", () => {
+    const next = togglePage(page([base, other], 2), "a");
+    expect(next.tasks.map((task) => [task.done, task.version])).toEqual([
+      [true, 2],
+      [false, 1],
+    ]);
+    expect(next.total).toBe(2);
   });
 
-  it("removes only the matching task", () => {
-    expect(removeTaskFromList([base, other], "a")).toEqual([other]);
+  it("removes a row and its count together", () => {
+    expect(removeFromPage(page([base, other], 5), "a")).toEqual(page([other], 4));
+    expect(removeFromPage(page([base], 5), "zzz")).toEqual(page([base], 5));
   });
 
-  it("replaces only the matching task", () => {
-    const done = { ...base, done: true };
-    expect(replaceTaskInList([base, other], done)).toEqual([done, other]);
+  it("appends a new row only on the page that holds index `total`", () => {
+    const fresh = { ...base, id: "tmp:1" };
+    // total 1, page size 2: index 1 is on page 1.
+    expect(insertIntoPage(page([base], 1), fresh, all)).toEqual(page([base, fresh], 2));
+    // total 2: index 2 is on page 2, so page 1 only counts it.
+    expect(insertIntoPage(page([base, other], 2), fresh, all)).toEqual(page([base, other], 3));
+    expect(insertIntoPage(page([], 2, 2), fresh, all)).toEqual(page([fresh], 3, 2));
+  });
+
+  it("neither shows nor counts a row the query excludes", () => {
+    const fresh = { ...base, id: "tmp:1" };
+    const before = page([base], 1);
+    expect(insertIntoPage(before, fresh, { status: "done", q: "" })).toBe(before);
+    expect(insertIntoPage(before, fresh, { status: undefined, q: "zzz" })).toBe(before);
   });
 });

@@ -8,7 +8,7 @@ import {
   TaskFilter,
   TaskPage,
   ToggleTaskInput,
-} from "../shared/tasks.ts";
+} from "./tasks.ts";
 
 /** The one contract: the browser client and the Worker handlers share these schemas. */
 export const ListTasks = Rpc.make("ListTasks", {

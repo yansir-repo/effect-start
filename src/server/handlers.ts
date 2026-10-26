@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { TasksRpcs } from "./rpc.ts";
+import { TasksRpcs } from "../shared/rpc.ts";
 import { createTask, deleteTask, listTasks, toggleTask } from "./tasks.ts";
 import { CurrentUser } from "./user.ts";
 

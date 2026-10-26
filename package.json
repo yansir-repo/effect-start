@@ -23,7 +23,8 @@
     "check:contract": "node scripts/check-contract.mjs",
     "contract:update": "UPDATE_CONTRACT=1 node scripts/check-contract.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs",
-    "verify:ci": "pnpm typecheck && pnpm test && pnpm check:contract && pnpm check:boundaries && pnpm build"
+    "verify:ci": "pnpm typecheck && pnpm test && pnpm check:contract && pnpm check:boundaries && pnpm build",
+    "deploy:prod": "cf d1 migrations apply 8b8dca0b-4c6d-4b47-b4b7-be41ff5da3bb && cf deploy --prebuilt"
   },
   "dependencies": {
     "@effect/atom-react": "4.0.5",
@@ -59,7 +60,7 @@
     "vitest": "5.0.5"
   },
   "engines": {
-    "node": ">=24.14.0"
+    "node": ">=24.22.0"
   },
   "packageManager": "pnpm@12.4.1"
 }

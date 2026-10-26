@@ -1,7 +1,9 @@
 export function RoutePending() {
   return (
     <main className="page">
-      <p data-testid="route-pending">Loading…</p>
+      <div className="state" data-testid="route-pending">
+        <span className="spinner" aria-hidden="true" /> Loading…
+      </div>
     </main>
   );
 }
@@ -16,15 +18,17 @@ export function RouteError({
   const message = error instanceof Error ? error.message : String(error);
   return (
     <main className="page">
-      <h1>Something went wrong</h1>
-      <pre className="error" data-testid="route-error">
-        {message}
-      </pre>
-      {reset !== undefined && (
-        <button type="button" className="ghost" data-testid="route-retry" onClick={reset}>
-          Try again
-        </button>
-      )}
+      <div className="state">
+        <p className="state-title">Something went wrong</p>
+        <pre className="route-error" data-testid="route-error">
+          {message}
+        </pre>
+        {reset !== undefined && (
+          <button type="button" className="button" data-testid="route-retry" onClick={reset}>
+            Try again
+          </button>
+        )}
+      </div>
     </main>
   );
 }

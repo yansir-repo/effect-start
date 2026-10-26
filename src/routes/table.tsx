@@ -1,12 +1,9 @@
 import { createFileRoute, lazyRouteComponent } from "@tanstack/react-router";
-import { RegistryContext } from "@effect/atom-react";
-import { AtomRegistry } from "effect/reactivity";
 import { Schema } from "effect";
-import { useState } from "react";
-import { getTasks } from "../server/tasks-fn.ts";
+import { preloadTasks } from "../server/tasks-fn.ts";
 import { TaskFilter } from "../shared/tasks.ts";
-import { TaskBoard } from "../web/TaskBoard.tsx";
 import { RoutePending } from "../web/RouteStates.tsx";
+import { TaskRoute } from "../web/TaskRoute.tsx";
 
 const RouteError = lazyRouteComponent(
   () => import("../web/RouteStates.tsx"),
@@ -22,20 +19,10 @@ export const Route = createFileRoute("/table")({
   ssr: "data-only",
   validateSearch: Schema.toStandardSchemaV1(TaskFilter),
   loaderDeps: ({ search }) => search,
-  loader: ({ deps }) => getTasks({ data: deps }),
-  component: TablePage,
+  loader: ({ deps }) => preloadTasks(deps),
+  component: () => (
+    <TaskRoute seed={Route.useLoaderData()} filter={Route.useSearch()} to="/table" view="table" />
+  ),
   pendingComponent: RoutePending,
   errorComponent: RouteError,
 });
-
-function TablePage() {
-  const page = Route.useLoaderData();
-  const search = Route.useSearch();
-  if (page === undefined) return <RoutePending />;
-  const [registry] = useState(() => AtomRegistry.make());
-  return (
-    <RegistryContext.Provider value={registry}>
-      <TaskBoard initialPage={page} filter={search} to="/table" view="table" />
-    </RegistryContext.Provider>
-  );
-}

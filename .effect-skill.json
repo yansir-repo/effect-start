@@ -9,7 +9,7 @@
     {
       "path": "src/server/tasks-run.ts",
       "owner": "SSR preload (TanStack Start server function)",
-      "reason": "TanStack Start's server function handler is a Promise API and must return Promise<Task[]>; `runGetTasks` is the one place the D1 read crosses from Effect into that Promise. The browser uses the Effect RPC contract instead.",
+      "reason": "TanStack Start's server function handler is a Promise API and must return Promise<TaskPage>; `runGetTasks` is the one place the SSR preload's D1 read crosses from Effect into that Promise. The owner is the request middleware's verified `context.user`. The browser reads through the Effect RPC contract instead.",
       "execution": {
         "lifecycle": "exported-function",
         "runners": [
@@ -39,7 +39,7 @@
     {
       "path": "src/routes/api/rpc.ts",
       "owner": "Effect RPC web handler (Worker HTTP boundary)",
-      "reason": "The route is the platform edge: Effect's HttpRouter produces a web Response and the route reads its body before disposing the runtime, then returns it unchanged. Request/Response are the Worker contract here, not application data handling.",
+      "reason": "The route is the platform edge: Effect's HttpRouter produces a web Response per request (the RPC server fiber must not outlive its Worker request), and the route reads its body before disposing that runtime, then returns it unchanged.",
       "rules": [
         "EFF402"
       ]
@@ -55,7 +55,7 @@
     {
       "path": "src/routes/api/export.ts",
       "owner": "CSV server route",
-      "reason": "The route returns a downloadable text/csv Response (and a native 401 for an unauthenticated request); the platform Response is the product here.",
+      "reason": "The route returns a downloadable text/csv Response for the middleware-verified user; the platform Response is the product here.",
       "rules": [
         "EFF402"
       ]

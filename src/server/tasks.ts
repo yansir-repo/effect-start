@@ -1,11 +1,13 @@
 import { Clock, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
+import { escapeLike } from "../shared/query.ts";
 import {
-  normalizeFilter,
   Priority,
+  resolveQuery,
   TaskConflict,
   TaskLocked,
   TaskNotFound,
+  TaskStatus,
   type CreateTaskInput,
   type Task,
   type TaskFilter,
@@ -34,13 +36,7 @@ const ByCommand = Schema.Struct({
   owner: Schema.String,
   commandId: Schema.String,
 });
-const Done = Schema.Struct({
-  id: Schema.String,
-  owner: Schema.String,
-  expectedVersion: Schema.Number,
-  done: Schema.Number,
-});
-const Delete = Schema.Struct({
+const Versioned = Schema.Struct({
   id: Schema.String,
   owner: Schema.String,
   expectedVersion: Schema.Number,
@@ -57,8 +53,8 @@ const NewTask = Schema.Struct({
 });
 const TaskQuery = Schema.Struct({
   owner: Schema.String,
-  status: Schema.optional(Schema.Literals(["open", "done"])),
-  q: Schema.optional(Schema.String),
+  status: Schema.UndefinedOr(TaskStatus),
+  q: Schema.String,
   page: Schema.Number,
   pageSize: Schema.Number,
 });
@@ -74,23 +70,28 @@ const toTask = (row: TaskRow): Task => ({
   createdAt: row.created_at,
 });
 
+/**
+ * The query's predicate, built once for both the page and the fallback count.
+ * It is the SQL side of `matchesQuery` in `src/shared/query.ts`.
+ */
+const whereFor = (sql: SqlClient.SqlClient, query: typeof TaskQuery.Type) =>
+  sql.and([
+    sql`owner = ${query.owner}`,
+    ...(query.status === undefined ? [] : [sql`done = ${query.status === "done" ? 1 : 0}`]),
+    ...(query.q === "" ? [] : [sql`title LIKE ${`%${escapeLike(query.q)}%`} ESCAPE '\\'`]),
+  ]);
+
+/** `id` breaks `created_at` ties, so OFFSET pages are a partition of one total order. */
 const pageQuery = SqlSchema.findAll({
   Request: TaskQuery,
   Result: PageRow,
   execute: (query) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const parts = [sql`owner = ${query.owner}`];
-      if (query.status === "open") parts.push(sql`done = 0`);
-      if (query.status === "done") parts.push(sql`done = 1`);
-      if (query.q !== undefined && query.q !== "") {
-        parts.push(sql`title LIKE ${`%${query.q}%`}`);
-      }
-      const where = sql.and(parts);
       return yield* sql`SELECT id, title, due, priority, done, locked, version, created_at,
                                COUNT(*) OVER() AS total
-                        FROM tasks WHERE ${where}
-                        ORDER BY created_at ASC
+                        FROM tasks WHERE ${whereFor(sql, query)}
+                        ORDER BY created_at ASC, id ASC
                         LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}`;
     }),
 });
@@ -101,14 +102,7 @@ const countQuery = SqlSchema.findOne({
   execute: (query) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const parts = [sql`owner = ${query.owner}`];
-      if (query.status === "open") parts.push(sql`done = 0`);
-      if (query.status === "done") parts.push(sql`done = 1`);
-      if (query.q !== undefined && query.q !== "") {
-        parts.push(sql`title LIKE ${`%${query.q}%`}`);
-      }
-      const where = sql.and(parts);
-      return yield* sql`SELECT COUNT(*) AS total FROM tasks WHERE ${where}`;
+      return yield* sql`SELECT COUNT(*) AS total FROM tasks WHERE ${whereFor(sql, query)}`;
     }),
 });
 
@@ -120,7 +114,7 @@ const allQuery = SqlSchema.findAll({
       const sql = yield* SqlClient.SqlClient;
       return yield* sql`SELECT id, title, due, priority, done, locked, version, created_at
                         FROM tasks WHERE owner = ${owner}
-                        ORDER BY created_at ASC`;
+                        ORDER BY created_at ASC, id ASC`;
     }),
 });
 
@@ -161,27 +155,30 @@ const findQuery = SqlSchema.findOneOption({
     }),
 });
 
-const setDoneQuery = SqlSchema.findOneOption({
-  Request: Done,
+/** CAS: the row changes only if it is still the version the client saw and unlocked. */
+const toggleQuery = SqlSchema.findOneOption({
+  Request: Versioned,
   Result: TaskRow,
-  execute: ({ id, owner, expectedVersion, done }) =>
+  execute: ({ id, owner, expectedVersion }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       return yield* sql`UPDATE tasks
-                        SET done = ${done}, version = version + 1
-                        WHERE id = ${id} AND owner = ${owner} AND version = ${expectedVersion}
+                        SET done = 1 - done, version = version + 1
+                        WHERE id = ${id} AND owner = ${owner}
+                          AND version = ${expectedVersion} AND locked = 0
                         RETURNING id, title, due, priority, done, locked, version, created_at`;
     }),
 });
 
 const deleteQuery = SqlSchema.findOneOption({
-  Request: Delete,
+  Request: Versioned,
   Result: Schema.Struct({ id: Schema.String }),
   execute: ({ id, owner, expectedVersion }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       return yield* sql`DELETE FROM tasks
-                        WHERE id = ${id} AND owner = ${owner} AND version = ${expectedVersion}
+                        WHERE id = ${id} AND owner = ${owner}
+                          AND version = ${expectedVersion} AND locked = 0
                         RETURNING id`;
     }),
 });
@@ -189,14 +186,7 @@ const deleteQuery = SqlSchema.findOneOption({
 /** A failed SQL statement is a defect: there is no meaningful recovery in the board. */
 export const listTasks = (filter: TaskFilter, owner: string) =>
   Effect.gen(function* () {
-    const f = normalizeFilter(filter);
-    const query = {
-      owner,
-      status: f.status,
-      q: f.q === "" ? undefined : f.q,
-      page: f.page,
-      pageSize: f.pageSize,
-    };
+    const query = { owner, ...resolveQuery(filter) };
     const rows = yield* pageQuery(query).pipe(Effect.orDie);
     // Non-empty pages carry a window count computed in the same statement.
     // An empty page still needs one count so the pager can clamp correctly.
@@ -205,8 +195,8 @@ export const listTasks = (filter: TaskFilter, owner: string) =>
     return {
       tasks: rows.map(toTask),
       total,
-      page: f.page,
-      pageSize: f.pageSize,
+      page: query.page,
+      pageSize: query.pageSize,
     } satisfies TaskPage;
   });
 
@@ -226,7 +216,7 @@ export const createTask = (
       id: crypto.randomUUID(),
       owner,
       command_id: commandId,
-      title: input.title.trim(),
+      title: input.title,
       due: input.due.toISOString(),
       priority: input.priority,
       created_at: DateTime.formatIso(
@@ -241,59 +231,44 @@ export const createTask = (
     return yield* Effect.die("CreateTask: command conflict without a row");
   });
 
-export const toggleTask = (id: string, expectedVersion: number, owner: string) =>
+/**
+ * A CAS write that matched no row is explained by the row's current state:
+ * gone, locked, or at another version. One classifier serves every CAS write.
+ */
+const explainMiss = (id: string, owner: string) =>
   Effect.gen(function* () {
     const current = yield* findQuery({ id, owner }).pipe(Effect.orDie);
     if (Option.isNone(current)) {
       return yield* new TaskNotFound({ id, message: "Task not found" });
     }
-    const task = toTask(current.value);
-    if (task.locked) {
+    if (current.value.locked === 1) {
       return yield* new TaskLocked({ id, message: "This task is locked" });
     }
-    if (task.version !== expectedVersion) {
-      return yield* new TaskConflict({
-        id,
-        message: "This task changed in another tab. Reload and try again.",
-      });
-    }
-    const row = yield* setDoneQuery({
+    return yield* new TaskConflict({
       id,
-      owner,
-      expectedVersion,
-      done: task.done ? 0 : 1,
-    }).pipe(Effect.orDie);
-    if (Option.isNone(row)) {
-      return yield* new TaskConflict({
-        id,
-        message: "This task changed in another tab. Reload and try again.",
-      });
-    }
-    return toTask(row.value);
+      message: "This task changed in another tab. Reload and try again.",
+    });
   });
 
+const casWrite = <A, R>(
+  write: Effect.Effect<Option.Option<A>, never, R>,
+  id: string,
+  owner: string,
+) =>
+  Effect.flatMap(write, (row) =>
+    Option.isSome(row) ? Effect.succeed(row.value) : explainMiss(id, owner),
+  );
+
+export const toggleTask = (id: string, expectedVersion: number, owner: string) =>
+  casWrite(
+    toggleQuery({ id, owner, expectedVersion }).pipe(Effect.orDie),
+    id,
+    owner,
+  ).pipe(Effect.map(toTask));
+
 export const deleteTask = (id: string, expectedVersion: number, owner: string) =>
-  Effect.gen(function* () {
-    const current = yield* findQuery({ id, owner }).pipe(Effect.orDie);
-    if (Option.isNone(current)) {
-      return yield* new TaskNotFound({ id, message: "Task not found" });
-    }
-    const task = toTask(current.value);
-    if (task.locked) {
-      return yield* new TaskLocked({ id, message: "This task is locked" });
-    }
-    if (task.version !== expectedVersion) {
-      return yield* new TaskConflict({
-        id,
-        message: "This task changed in another tab. Reload and try again.",
-      });
-    }
-    const row = yield* deleteQuery({ id, owner, expectedVersion }).pipe(Effect.orDie);
-    if (Option.isNone(row)) {
-      return yield* new TaskConflict({
-        id,
-        message: "This task changed in another tab. Reload and try again.",
-      });
-    }
-    return { id: row.value.id };
-  });
+  casWrite(
+    deleteQuery({ id, owner, expectedVersion }).pipe(Effect.orDie),
+    id,
+    owner,
+  ).pipe(Effect.map((row) => ({ id: row.id })));

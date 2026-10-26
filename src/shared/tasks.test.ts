@@ -33,6 +33,22 @@ describe("CreateTaskInput", () => {
     expect(encoded.due).toBe("2026-12-31T00:00:00.000Z");
   });
 
+  it("trims the title by decoding, so whitespace alone is blank", () => {
+    const decoded = Schema.decodeUnknownSync(CreateTaskInput)({
+      title: "  Ship it  ",
+      due: "2026-12-31",
+      priority: "high",
+    });
+    expect(decoded.title).toBe("Ship it");
+    expect(() =>
+      Schema.decodeUnknownSync(CreateTaskInput)({
+        title: "   ",
+        due: "2026-12-31",
+        priority: "high",
+      }),
+    ).toThrow();
+  });
+
   it("rejects a blank title and an unknown priority", () => {
     expect(() =>
       Schema.decodeUnknownSync(CreateTaskInput)({

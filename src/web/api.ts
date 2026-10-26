@@ -1,15 +1,17 @@
-import { Effect, Layer, Schema } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { Context, Effect, Layer } from "effect";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import { AsyncResult, Atom, AtomRpc } from "effect/reactivity";
 import { RpcClient, RpcSerialization } from "effect/rpc";
-import { TasksRpcs } from "../server/rpc.ts";
-import { removeTaskFromList, toggleTaskInList } from "../shared/optimistic.ts";
+import { insertIntoPage, removeFromPage, togglePage } from "../shared/optimistic.ts";
+import { TasksRpcs } from "../shared/rpc.ts";
 import {
-  type CreateTaskCommand,
-  Task,
+  resolveQuery,
+  type CreateTaskInput,
+  type Task,
   type TaskFilter,
   type TaskPage,
 } from "../shared/tasks.ts";
+import { reloadForAuth } from "./errors.ts";
 
 /** Abort a hung RPC after 15s; offline/slow networks surface as a normal error. */
 const fetchWithTimeout: typeof globalThis.fetch = (input, init) => {
@@ -21,23 +23,24 @@ const fetchWithTimeout: typeof globalThis.fetch = (input, init) => {
   return globalThis.fetch(input, { ...init, signal });
 };
 
-const csrfToken = (): string | undefined => {
-  if (typeof document === "undefined") return undefined;
-  const match = /(?:^|;\s*)pk_csrf=([^;]+)/.exec(document.cookie);
-  return match?.[1];
-};
+/**
+ * A 401 means the Access session ended. The transport hands the document to
+ * Access (a reload, so the edge can redirect) and the call never settles: no
+ * caller sees a rollback or an error message for a page that is going away.
+ */
+const withAuthRedirect = <E, R>(client: HttpClient.HttpClient.With<E, R>) =>
+  HttpClient.tap(client, (response) =>
+    response.status === 401
+      ? Effect.andThen(Effect.sync(reloadForAuth), Effect.never)
+      : Effect.void,
+  );
 
 /** The browser's typed RPC client. */
 export class Api extends AtomRpc.Service<Api>()("Api", {
   group: TasksRpcs,
   protocol: RpcClient.layerProtocolHttp({
     url: "/api/rpc",
-    transformClient: (client) => {
-      const token = csrfToken();
-      return token === undefined
-        ? client
-        : HttpClient.mapRequest(client, HttpClientRequest.setHeader("x-csrf-token", token));
-    },
+    transformClient: (client) => withAuthRedirect(client),
   }).pipe(
     Layer.provide(
       FetchHttpClient.layer.pipe(
@@ -48,100 +51,99 @@ export class Api extends AtomRpc.Service<Api>()("Api", {
   ),
 }) {}
 
+/** The board's input: the URL filter, written by the route. */
+export const filterAtom = Atom.make<TaskFilter>({}).pipe(Atom.keepAlive);
+
 /**
- * The cache is an ordinary writable Atom, seeded from SSR and updated by an
- * explicit `loadTasks`. It has no mount effect, so hydration cannot trigger a
- * request; invalidation is the caller's `loadTasks()` after a mutation.
- *
- * The serialization key/schema are ready for `Hydration.dehydrate` when you
- * outgrow `useAtomInitialValues`; this boilerplate seeds the registry directly.
+ * The SSR page for the registry's first filter. It is spent by the first build
+ * of `pageAtom`, so hydration renders it without a request and every later
+ * build (a refresh or a new filter) reads through RPC.
  */
-export const tasksState = Atom.serializable(
-  Atom.make<AsyncResult.AsyncResult<ReadonlyArray<Task>, unknown>>(
-    AsyncResult.initial(),
-  ),
-  {
-    key: "tasks",
-    schema: AsyncResult.Schema({
-      success: Schema.Array(Task),
-      error: Schema.Unknown,
-    }),
-  },
-);
+export const seedAtom = Atom.make<TaskPage | undefined>(undefined).pipe(Atom.keepAlive);
 
-/** The current page's total, kept beside the cache (the header/pager reads it). */
-export const totalState = Atom.make(0);
-
-/** Only the newest load is allowed to write the cache (stale responses lose). */
-let loadGeneration = 0;
-
-/** Fetch one filtered page through Effect RPC and write it into the cache. */
-export const loadTasks = Api.runtime.fn((filter: TaskFilter, get) =>
-  Effect.gen(function* () {
-    const generation = ++loadGeneration;
-    const client = yield* Api;
-    const page = yield* client("ListTasks", filter);
-    if (generation === loadGeneration) {
-      get.set(tasksState, AsyncResult.success(page.tasks));
-      get.set(totalState, page.total);
+/**
+ * The cache: one page, the answer to `filterAtom`. Refreshing it refetches, so
+ * it is the source `Atom.optimistic` expects: after a successful write the
+ * optimistic layer refreshes it and shows the server's page when it lands.
+ */
+export const pageAtom = Api.runtime
+  .atom((get) => {
+    const filter = get(filterAtom);
+    const seed = get.once(seedAtom);
+    if (seed !== undefined) {
+      get.set(seedAtom, undefined);
+      return Effect.succeed(seed);
     }
-    return page;
+    return Effect.flatMap(Api, (client) => client("ListTasks", filter));
+  })
+  .pipe(Atom.keepAlive);
+
+/** What the board renders: the cache plus in-flight writes, rolled back on failure. */
+export const optimisticPage = pageAtom.pipe(Atom.optimistic);
+
+type Client = Context.Service.Shape<typeof Api>;
+
+/** A call's own fn atom, so concurrent writes never interrupt each other. */
+const call =
+  <A, B, E>(f: (client: Client, input: A) => Effect.Effect<B, E>) =>
+  () =>
+    Api.runtime.fn((input: A) => Effect.flatMap(Api, (client) => f(client, input)));
+
+export interface CreateTaskRequest {
+  readonly input: CreateTaskInput;
+  readonly commandId: string;
+  /** The filter the board is showing, to place the provisional row. */
+  readonly filter: TaskFilter;
+}
+
+const provisional = (request: CreateTaskRequest): Task => ({
+  id: `tmp:${request.commandId}`,
+  title: request.input.title,
+  due: request.input.due.toISOString(),
+  priority: request.input.priority,
+  done: false,
+  locked: false,
+  version: 0,
+  createdAt: "",
+});
+
+/** Adds a provisional `tmp:` row; the refreshed page replaces it with the server's. */
+export const createTask = optimisticPage.pipe(
+  Atom.optimisticFn({
+    reducer: (current, request: CreateTaskRequest) =>
+      AsyncResult.map(current, (page) =>
+        insertIntoPage(page, provisional(request), resolveQuery(request.filter)),
+      ),
+    fn: call((client, request: CreateTaskRequest) =>
+      client("CreateTask", { input: request.input, commandId: request.commandId }),
+    ),
   }),
 );
 
-export const createTaskMutation = Api.mutation("CreateTask");
-export const toggleTaskMutation = Api.mutation("ToggleTask");
-export const deleteTaskMutation = Api.mutation("DeleteTask");
-
-/** The cache plus a writable optimistic layer; failures roll back to the source. */
-export const optimisticTasks = tasksState.pipe(Atom.optimistic);
-
-/** Adds a provisional row; the server's id replaces it after `loadTasks()`. */
-export const createTaskOptimistic = optimisticTasks.pipe(
-  Atom.optimisticFn({
-    reducer: (current, input: { readonly payload: CreateTaskCommand }) =>
-      AsyncResult.map(current, (tasks) =>
-        [
-          ...tasks,
-          {
-            id: `tmp:${crypto.randomUUID()}`,
-            title: input.payload.input.title.trim(),
-            due: input.payload.input.due.toISOString(),
-            priority: input.payload.input.priority,
-            done: false,
-            locked: false,
-            version: 0,
-            createdAt: "1970-01-01T00:00:00.000Z",
-          } satisfies Task,
-        ],
+/**
+ * Row writes are keyed by id: two rows write concurrently, one row writes in
+ * order (its next CAS needs the version the previous write produced).
+ */
+export const toggleTask = Atom.family((id: string) =>
+  optimisticPage.pipe(
+    Atom.optimisticFn({
+      reducer: (current, expectedVersion: number) =>
+        AsyncResult.map(current, (page) => togglePage(page, id)),
+      fn: call((client, expectedVersion: number) =>
+        client("ToggleTask", { id, expectedVersion }),
       ),
-    fn: createTaskMutation,
-  }),
+    }),
+  ),
 );
 
-/** Removes the row immediately; a server failure rolls it back. */
-export const deleteTaskOptimistic = optimisticTasks.pipe(
-  Atom.optimisticFn({
-    reducer: (
-      current,
-      input: { readonly payload: { readonly id: string; readonly expectedVersion: number } },
-    ) =>
-      AsyncResult.map(current, (tasks) =>
-        removeTaskFromList(tasks, input.payload.id),
+export const deleteTask = Atom.family((id: string) =>
+  optimisticPage.pipe(
+    Atom.optimisticFn({
+      reducer: (current, expectedVersion: number) =>
+        AsyncResult.map(current, (page) => removeFromPage(page, id)),
+      fn: call((client, expectedVersion: number) =>
+        client("DeleteTask", { id, expectedVersion }),
       ),
-    fn: deleteTaskMutation,
-  }),
-);
-
-export const toggleTask = optimisticTasks.pipe(
-  Atom.optimisticFn({
-    reducer: (
-      current,
-      input: { readonly payload: { readonly id: string; readonly expectedVersion: number } },
-    ) =>
-      AsyncResult.map(current, (tasks) =>
-        toggleTaskInList(tasks, input.payload.id),
-      ),
-    fn: toggleTaskMutation,
-  }),
+    }),
+  ),
 );

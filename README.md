@@ -11,7 +11,7 @@ A small, verified boilerplate for **TanStack Start (SSR) + Effect** on **Cloudfl
 - **idempotent create + compare-and-swap writes** (`commandId`, `version`), with typed `TaskConflict` / `TaskLocked` / `TaskNotFound`
 - **RPC contract snapshot** (`docs/rpc-contract.json`/`.md`) and a server/client boundary gate
 - **window-count pagination**, cross-tab invalidation, optimistic totals, and a two-step delete
-- **CSP/CSRF/timeout hardening**, Web Vitals + client-error telemetry, and a CI E2E job
+- **CSP, provenance-based CSRF, timeout hardening**, Web Vitals + client-error telemetry, and a CI E2E job
 - **Cloudflare Access** authentication and **per-owner rows** (no cross-user reads or writes)
 - **URL-driven search/filter/pagination** via TanStack Router + Effect Schema, server-side in D1
 - **TanStack Table + Virtual** on a selective-SSR (`ssr: "data-only"`) route
@@ -43,14 +43,14 @@ browser ── /api/rpc (Effect RPC, JSON) ──► Worker route ── Effect 
    └── SSR page ◄── Start loader ── server fn ──┘  (same service, in-process)
 ```
 
-- **SSR preload is a server function, not the RPC route.** A Worker fetching its own URL is a self-subrequest. `src/server/tasks-run.ts` runs the same Effect service in-process; the browser uses the Effect RPC contract for every read/write after hydration.
-- **The cache is explicit.** `src/web/api.ts` defines `tasksState` (a writable, serializable `AsyncResult` atom) and `loadTasks` (an `Api.runtime.fn` that calls `ListTasks` and writes the cache). `useAtomInitialValues` seeds it from the loader data, so mounting does **not** call the RPC. Mutations call `loadTasks()` to invalidate.
-- **Optimistic writes** wrap `tasksState` with `Atom.optimistic`; `Atom.optimisticFn` applies a reducer, keeps the optimistic value on success and **rolls back** on failure. Create inserts a provisional `tmp:` row and clears the form immediately (`loadTasks()` later replaces the row with the server's row; a failure restores both the row and the typed values); delete removes the row and restores it on failure. `seed-locked` is the deterministic server-side failure for toggle and delete rollback.
+- **SSR preload is a server function, not the RPC route.** A Worker fetching its own URL is a self-subrequest. The route loader is `preloadTasks` (`createIsomorphicFn`): on the server it calls the `getTasks` server function, which runs the same Effect service in-process; in the browser it does nothing, because after hydration every read and write goes through the Effect RPC contract. One read path per side.
+- **The cache is one query atom.** `pageAtom` (in `src/web/api.ts`) is the answer to `filterAtom` (the URL filter): an `Api.runtime.atom` that calls `ListTasks`. Its first build spends `seedAtom` (the SSR page), so hydration makes **no** request; every later build — a new URL filter or a refresh — reads through RPC. Rows and `total` are one `TaskPage`, so they cannot disagree.
+- **Optimistic writes** are `Atom.optimisticFn` over `pageAtom.pipe(Atom.optimistic)`. A reducer from `src/shared/optimistic.ts` moves rows and `total` together; on success the optimistic layer refreshes `pageAtom` and shows the server's page when it lands (no manual reload); on failure it rolls back. Row writes are an `Atom.family` keyed by id, and each call gets its own fn atom, so writes on different rows never interrupt each other. Create inserts a provisional `tmp:` row only if it belongs on the current page (index `total` in the `created_at, id` order) and clears the form immediately; a failure restores both the row and the typed values. `seed-locked` is the deterministic server-side failure for toggle and delete rollback.
 - **Writes are safe to retry and conflict-aware.** `CreateTask` carries a client `commandId`; a retry returns the original row instead of inserting twice. Toggle/delete carry `expectedVersion`; SQL updates use `WHERE version = ?`, and a stale tab gets a typed `TaskConflict` rather than overwriting the other tab. Every successful write increments `version`.
-- **Errors are a closed tagged union.** `TaskNotFound`, `TaskLocked`, `TaskConflict` are `Schema.TaggedError` classes in the RPC error channel; the client can branch on `_tag` instead of matching English text.
+- **Errors are a closed tagged union.** `TaskNotFound`, `TaskLocked`, `TaskConflict` are `Schema.TaggedError` classes in the RPC error channel; the client branches on `_tag` (a conflict or not-found refetches the page). A CAS write that matches no row is classified by one `explainMiss`. An HTTP 401 is handled in the transport: it reloads the document for Access and the call never settles.
 - **Forms** use the RPC input schema (`CreateTaskInput`) directly: RHF holds `Encoded` values (`due` is a string); `effectTsResolver` hands `handleSubmit` the decoded `Type` (`due` is a `Date`), which the RPC client encodes again for the wire.
-- **Auth is a request property.** `src/server/access.ts` verifies the Access JWT against the team JWKS + app AUD, and `src/start.ts` gates every request. Local `cf dev` uses `dev@local`. The RPC route and server functions resolve the same user; every SQL statement is scoped by `owner`.
-- **Filters/pagination live in the URL.** `TaskFilter` is both the router search schema and the RPC payload. `SqlSchema` builds `WHERE owner … AND status … AND title LIKE …` plus a `COUNT(*)`; the table route sees one page at a time.
+- **Auth is a request property, resolved once.** `src/server/access.ts` verifies the Access JWT against the team JWKS + app AUD; `src/start.ts` does it once per request and passes `context.user` to the RPC route, the server function and the CSV route. Local `cf dev` uses `dev@local`. Every SQL statement is scoped by `owner`, and `owner` has no column default.
+- **Filters/pagination live in the URL.** `TaskFilter` is both the router search schema and the RPC payload; decoding trims `q` and `title`. One `whereFor` builds `WHERE owner … AND done … AND title LIKE … ESCAPE '\'` for the page and the fallback count; `matchesQuery` (`src/shared/query.ts`) is the same relation for the client (ASCII-only case fold, wildcards literal). Pages are `ORDER BY created_at, id`, a total order, so OFFSET pages partition it.
 - **No output validator in Start.** The RPC success schema is the output contract; server functions are only the SSR preload.
 
 ## Run it
@@ -66,7 +66,7 @@ Then, in another shell:
 
 ```bash
 pnpm smoke                        # RPC CRUD + idempotent create + stale-version conflict
-pnpm e2e                          # real Chrome: 19 checks (SSR, hydration, filters, table, a11y, mobile, multi-tab)
+pnpm e2e                          # real Chrome: 20 checks (SSR, hydration, filters, table, CSRF, a11y, mobile, multi-tab)
 UPDATE_ARIA=1 pnpm e2e            # intentionally update docs/form.aria.yml
 # Deployed: BASE_URL=https://effect-start.yansir.workers.dev pnpm e2e
 # (reads CF_ACCESS_CLIENT_ID/SECRET from the gitignored .dev.vars)
@@ -101,16 +101,37 @@ The E2E asserts, in order:
 9. **Delete rollback** — deleting a locked row removes it immediately, then the server refuses and the row returns.
 10. **Search** — Pacer debounces the text box, the URL carries `q`, and the server filter narrows the page.
 11. **Pagination** — `?pageSize=1&page=2` renders the second page from D1.
-12. **Pagination clamp** — `?page=99` lands on the last page instead of an empty page.
+12. **Pagination clamp** — `?page=99` lands on the last page (derived from the live row count) instead of an empty page.
 13. **Table** — `/table` renders TanStack Table + Virtual rows.
 14. **Selective SSR** — no-JS `/table` does **not** contain the table; the component is client-only, the data is server-loaded.
 15. **Server route** — `/api/export` returns the authenticated user's CSV.
 16. **Telemetry** — `/api/telemetry` accepts a capped beacon and returns 204.
-17. **Axe** — no critical WCAG A/AA violations.
-18. **Mobile** — a 390px viewport has no horizontal overflow.
-19. **Multi-tab** — a second tab reloads after the first tab's mutation.
+17. **CSRF** — foreign `Origin`/`Referer` and cross-site/same-site `Sec-Fetch-Site` writes get 403; same-origin and header-less machine clients pass.
+18. **Axe** — no critical WCAG A/AA violations.
+19. **Mobile** — a 390px viewport has no horizontal overflow.
+20. **Multi-tab** — a second tab reloads after the first tab's mutation.
 
 `pnpm smoke` additionally covers the write invariants: the same `commandId` returns the same row, a stale `expectedVersion` yields `TaskConflict`, and `seed-locked` yields `TaskLocked`.
+
+## Deploy
+
+**Push to `main` deploys.** This is Cloudflare Workers Builds (the Worker's Git integration, configured in Cloudflare, not in GitHub Actions) on the `effect-start` Worker, connected to `yansir-repo/effect-start`:
+
+| | Command |
+| --- | --- |
+| Build | `pnpm verify:ci` — typecheck, tests, contract, boundaries, then `vite build` (writes `.cloudflare/output`) |
+| Deploy | `pnpm run deploy:prod` — `cf d1 migrations apply <D1 id>` (remote), then `cf deploy --prebuilt` |
+
+A failing gate or migration stops the build before anything is deployed; migrations always land before the code that needs them. `--prebuilt` ships exactly the output the gate built. Node comes from `.node-version` (also used by the GitHub Actions job). The native `effect-scan` is not installable on the build machine, so `pnpm check:effect` stays a local pre-push gate (`pnpm verify`).
+
+Watch builds:
+
+```bash
+cf builds list --external-script-id 748526313e5342019721c1c6161d77a5
+cf builds logs get <build-uuid>
+```
+
+A manual local deploy (`pnpm verify && pnpm run deploy:prod`) is still possible; Workers Builds deploys the pushed commit, a local deploy deploys your working tree.
 
 ## Contract snapshot
 
@@ -120,41 +141,47 @@ The E2E asserts, in order:
 pnpm contract:update
 ```
 
-Do not hand-edit the generated files. `pnpm check:boundaries` is the companion gate: `cloudflare:workers` and `@tanstack/react-start/server` are allowed only in the declared server modules, `createServerFn` only in `tasks-fn.ts`, and `Effect.run*` only in the two executable edges.
+Do not hand-edit the generated files. Two companion gates:
+
+- `pnpm build` fails if a server-only module (`src/server/*` other than the `tasks-fn.ts` stub, `cloudflare:*`, `@effect/sql*`, `jose`, `@tanstack/react-start/server`) is in the **client bundle's module graph** (`vite.config.ts`). It sees re-exports and dynamic imports, which a source grep cannot.
+- `pnpm check:boundaries` is source policy: `createServerFn` only in `tasks-fn.ts`, and every `Effect.run*` runner only in the two executable edges.
+
+`title` is "non-blank after trim", enforced at decode with `isPattern(/\S/)`. Effect 4.0.5 does not export `isPattern` to JSON Schema, so the snapshot shows only `maxLength` for it.
 
 ## Project layout
 
 ```
 src/shared/tasks.ts        Effect Schemas: Task, CreateTaskCommand, TaskFilter, TaskPage, tagged errors
-src/shared/optimistic.ts   pure reducers (tested)
-src/shared/filter.ts       client-side filter predicate for provisional rows
+src/shared/rpc.ts          the RPC group (the one contract; client + server import it)
+src/shared/optimistic.ts   pure page reducers: rows and total together (tested)
+src/shared/query.ts        matchesQuery: the filter relation the SQL also implements (tested)
 src/shared/csv.ts          CSV cell escaping + formula neutralization (tested)
 src/shared/locale.ts       locale/date formatting (UTC contract)
 src/server/access.ts       Access JWT -> User (local dev -> dev@local)
 src/server/user.ts         CurrentUser service + User type
 src/server/d1.ts           the request-scoped D1Client layer (Effect SQL)
 src/server/tasks.ts        owner-scoped, filtered/paginated SqlSchema queries + CAS/idempotency
-src/server/rpc.ts          the RPC group (the one contract)
 src/server/handlers.ts     handlers = the service functions, user-scoped
 src/server/tasks-run.ts    the SSR preload's Effect.runPromise (executable edge)
 src/server/export-run.ts   the CSV route's Effect.runPromise (executable edge)
-src/server/tasks-fn.ts     Start server function (imports the preload inside the handler)
-src/start.ts               request middleware: log + Access gate
-src/web/api.ts             AtomRpc client, tasksState/totalState, loadTasks(filter), optimistic writes
-src/web/TaskFilters.tsx    URL filters, Pacer-debounced search, pager
+src/server/tasks-fn.ts     Start server function + preloadTasks (isomorphic loader)
+src/start.ts               request middleware: headers, log, Access gate -> context.user
+src/web/api.ts             AtomRpc client, filterAtom/seedAtom/pageAtom, optimistic writes
+src/web/TaskRoute.tsx      route -> registry edge (URL filter + SSR seed)
+src/web/TaskFilters.tsx    toolbar (Pacer-debounced search, status) + pager
 src/web/TaskTable.tsx      TanStack Table + Virtual
 src/web/tasks-channel.ts   BroadcastChannel invalidation
 src/web/telemetry.ts       Web Vitals + uncaught error beacons
-src/web/TaskBoard.tsx      RHF form, optimistic list/table, explicit reload after mutations
+src/web/TaskBoard.tsx      RHF form, optimistic list/table, one settle() for every write
 src/routes/index.tsx       SSR list page; search validation + loader
 src/routes/table.tsx       ssr: "data-only" table page
-src/routes/api/rpc.ts      Effect RPC web handler (per-request D1 + user layers)
+src/routes/api/rpc.ts      Effect RPC web handler (per-request runtime: D1 + context.user)
 src/routes/api/export.ts   CSV server route
 src/routes/api/telemetry.ts browser telemetry log boundary
 docs/rpc-contract.*        generated RPC snapshot + Markdown
-migrations/                D1 schema + owner + CAS migrations + seed
+migrations/                D1 schema + owner + CAS + owner-required migrations + seed
 scripts/check-contract.mjs RPC snapshot gate
-scripts/check-boundaries.mjs server/client boundary gate
+scripts/check-boundaries.mjs createServerFn / Effect.run* source policy
 .github/workflows/verify.yml static + local E2E CI
 scripts/                   db-local, access-env, RPC smoke, Playwright E2E, effect gate
 ```
@@ -229,20 +256,23 @@ For this boilerplate, all access goes through one `D1Client` per request: no ses
 - **Generated Env**: `pnpm typecheck` runs `cf workers types` (the config is the source) and writes `.cloudflare/types/index.d.ts`; it is gitignored, so a fresh clone regenerates it on typecheck. Do not hand-write `Cloudflare.Env`.
 - **Access identity**: a person is keyed by email, a service token by `service:<client_id>` (its JWT has `common_name`, not `email`). The E2E token's rows are separate from `member@example.com`'s rows by design.
 - **Local auth is explicit**: `DEV_AUTH` is `"1"` only in the development config and `"0"` in production; `requireUser` also requires a local hostname. There is no production default bypass.
-- **Response hardening**: request middleware sets `Cache-Control: private, no-store`, `nosniff`, `Referrer-Policy`, `X-Frame-Options`, a framing CSP, and HSTS on HTTPS. RPC POSTs with a cross-origin `Origin` get a 403.
+- **Response hardening**: request middleware sets `Cache-Control: private, no-store`, `nosniff`, `Referrer-Policy`, `X-Frame-Options`, a framing CSP, and HSTS on HTTPS. Cross-site writes get a 403 (see CSP + CSRF).
 - **CSV export** neutralizes cells starting with `= + - @`, tab or CR and quotes CR/LF, so spreadsheet formula injection cannot ride a task title.
 - **Pagination total** comes from `COUNT(*) OVER()` in the same non-empty page query; a truly empty page falls back to one count so the client can clamp.
-- **Cross-tab invalidation** uses a singleton `BroadcastChannel`; a tab does not receive its own post. Optimistic create/delete adjust `totalState` immediately and restore it on failure.
+- **Cross-tab invalidation** uses a singleton `BroadcastChannel`; a tab does not receive its own post. The receiving tab refreshes `pageAtom`.
+- **Overlapping writes**: if a write fails while another, successful write is still settling, the failed one does not roll back to a snapshot from before the success (that would resurrect a deleted row); the board shows the refetched server page instead, one round trip later.
 - **Delete is two-step** (Delete → Confirm/Cancel). The E2E exercises both the optimistic removal and the locked-row rollback through the confirm button.
-- **CSP + CSRF**: HTTPS responses get a broad CSP (Start currently needs `'unsafe-inline'` for its inline boot scripts — not a nonce policy), and cookie-authenticated browser RPC needs the `pk_csrf` double-submit token. Machine clients with a service token and no cookie skip CSRF.
+- **CSP + CSRF**: HTTPS responses get a broad CSP (Start currently needs `'unsafe-inline'` for its inline boot scripts — not a nonce policy). CSRF is checked by provenance (`createCsrfMiddleware`): server-function calls and unsafe-method requests must be `Sec-Fetch-Site: same-origin` (or carry a same-origin `Origin`/`Referer`), else 403. Requests with none of those headers are machine clients (service token) and still need Access. The residual gap is a legacy browser that sends neither Fetch Metadata nor `Origin` on a cross-site POST; there the Access cookie's SameSite setting is the defence. (The earlier `pk_csrf` double-submit cookie was `SameSite=Strict` and only checked when present, so it was skipped in exactly the cross-site case.)
 - **Timeout**: the browser RPC fetch aborts after 15 seconds via `AbortSignal.timeout`; offline/slow networks surface as a normal typed failure.
 - **Telemetry**: Web Vitals, uncaught errors and unhandled rejections are beacons to `/api/telemetry`, which logs a capped body. It is a hook for APM/Sentry, not durable storage.
 - **ARIA snapshot vs pixels**: the E2E gates a platform-stable ARIA snapshot of the form; pixel screenshots are intentionally not used because font/subpixel baselines differ across CI OSes. Full UI translation is also out of scope: locale/date formatting and `lang` are centralized, copy is still English.
 - **`cf` beta engine warning**: `cf@1.0.0-beta.21` declares Node `^24.22`; this machine runs 24.14 and the CLI works. Pin/upgrade `cf` when you move Node.
 - **Local seed** writes the miniflare SQLite file directly because local D1 has no query endpoint (`sqlite3` required). Remote seeding is your migration/ops concern.
-- **Manual cache**: `tasksState` does not revalidate on mount; call `loadTasks(filter)` after a mutation or from your own stale policy. This is deliberate: it makes hydration deterministic and one request path visible. Optimistic create rows use a `tmp:` id and are disabled for further actions until the reload replaces them. The cache holds the current URL page; changing filters replaces it rather than keeping one cache per filter.
+- **Cache policy**: `pageAtom` does not revalidate on mount (the SSR seed is spent instead); it refetches on a URL filter change, after a successful write, on a stale-page failure, on another tab's write, and on Refresh. While it refetches, the previous page stays on screen, dimmed. Optimistic create rows use a `tmp:` id and are disabled until the refreshed page replaces them. The cache holds the current URL page, not one page per filter.
+- **RPC runtime per request**: the RPC server is a forked fiber, and a Worker must not resolve one request's I/O from another's context, so `src/routes/api/rpc.ts` builds and disposes it per request and buffers the (small JSON) body before disposing. A streaming RPC would need disposal tied to stream completion.
 - **Table is read-only**: `/table` shows the current page with TanStack Table/Virtual and no row actions; the list page owns toggle/delete. It is `ssr: "data-only"`, so its data is server-loaded but the table renders on the client.
 - **SQL failures are defects**: `src/server/tasks.ts` uses `Effect.orDie` for `SqlError`; a broken statement has no meaningful recovery. Domain failures are the typed `TaskNotFound` / `TaskLocked` / `TaskConflict` union. A locked task refuses both toggle and delete, which is what the optimistic rollback tests use; a stale `expectedVersion` is a conflict, not a silent overwrite.
 - **Migration 0003**: `version` + `command_id` + the unique `(owner, command_id)` index. Existing rows default to `version = 1`; new creates always supply a command id.
+- **Migration 0004**: rebuilds `tasks` so `owner` has no default (0002 needed `DEFAULT 'dev@local'` for `ADD COLUMN NOT NULL`), drops the redundant `created_at` index and indexes `(owner, created_at, id)` for the page order.
 - **Effect style**: no `async`/`await`, `try`/`catch`, `Date.now` or `Promise.all` in `src/`; the scanner enforces it. Framework boundaries (the RPC route's native `Response`, the server function's `Effect.runPromise`) are declared with reasons in `.effect-skill.json`.
 - **Effect gate pin**: `scripts/effect/scanner.json` pins the native scanner build `6efefc824702-clean`; `pnpm check:effect` fails (does not skip) if the binary is missing or another build.
