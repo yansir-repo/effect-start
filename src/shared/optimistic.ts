@@ -5,7 +5,11 @@ export const toggleTaskInList = (
   tasks: ReadonlyArray<Task>,
   id: string,
 ): ReadonlyArray<Task> =>
-  tasks.map((task) => (task.id === id ? { ...task, done: !task.done } : task));
+  tasks.map((task) =>
+    task.id === id
+      ? { ...task, done: !task.done, version: task.version + 1 }
+      : task,
+  );
 
 export const removeTaskFromList = (
   tasks: ReadonlyArray<Task>,

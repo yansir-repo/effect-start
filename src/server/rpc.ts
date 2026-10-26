@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import {
-  CreateTaskInput,
+  CreateTaskCommand,
   DeleteTaskInput,
   Task,
   TaskError,
@@ -17,7 +17,7 @@ export const ListTasks = Rpc.make("ListTasks", {
 });
 
 export const CreateTask = Rpc.make("CreateTask", {
-  payload: CreateTaskInput,
+  payload: CreateTaskCommand,
   success: Task,
 });
 

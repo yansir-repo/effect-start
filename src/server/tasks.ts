@@ -3,6 +3,9 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import {
   normalizeFilter,
   Priority,
+  TaskConflict,
+  TaskLocked,
+  TaskNotFound,
   type CreateTaskInput,
   type Task,
   type TaskFilter,
@@ -17,16 +20,32 @@ const TaskRow = Schema.Struct({
   priority: Priority,
   done: Schema.Number,
   locked: Schema.Number,
+  version: Schema.Number,
   created_at: Schema.String,
 });
 type TaskRow = typeof TaskRow.Type;
 
 const ById = Schema.Struct({ id: Schema.String, owner: Schema.String });
-const Done = Schema.Struct({ id: Schema.String, owner: Schema.String, done: Schema.Number });
+const ByCommand = Schema.Struct({
+  owner: Schema.String,
+  commandId: Schema.String,
+});
+const Done = Schema.Struct({
+  id: Schema.String,
+  owner: Schema.String,
+  expectedVersion: Schema.Number,
+  done: Schema.Number,
+});
+const Delete = Schema.Struct({
+  id: Schema.String,
+  owner: Schema.String,
+  expectedVersion: Schema.Number,
+});
 const Owner = Schema.Struct({ owner: Schema.String });
 const NewTask = Schema.Struct({
   id: Schema.String,
   owner: Schema.String,
+  command_id: Schema.String,
   title: Schema.String,
   due: Schema.String,
   priority: Priority,
@@ -47,6 +66,7 @@ const toTask = (row: TaskRow): Task => ({
   priority: row.priority,
   done: row.done === 1,
   locked: row.locked === 1,
+  version: row.version,
   createdAt: row.created_at,
 });
 
@@ -63,7 +83,7 @@ const pageQuery = SqlSchema.findAll({
         parts.push(sql`title LIKE ${`%${query.q}%`}`);
       }
       const where = sql.and(parts);
-      return yield* sql`SELECT id, title, due, priority, done, locked, created_at
+      return yield* sql`SELECT id, title, due, priority, done, locked, version, created_at
                         FROM tasks WHERE ${where}
                         ORDER BY created_at ASC
                         LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}`;
@@ -93,21 +113,35 @@ const allQuery = SqlSchema.findAll({
   execute: ({ owner }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      return yield* sql`SELECT id, title, due, priority, done, locked, created_at
+      return yield* sql`SELECT id, title, due, priority, done, locked, version, created_at
                         FROM tasks WHERE owner = ${owner}
                         ORDER BY created_at ASC`;
     }),
 });
 
-const insertQuery = SqlSchema.findOne({
+const insertQuery = SqlSchema.findOneOption({
   Request: NewTask,
   Result: TaskRow,
   execute: (row) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      return yield* sql`INSERT INTO tasks (id, owner, title, due, priority, done, locked, created_at)
-                        VALUES (${row.id}, ${row.owner}, ${row.title}, ${row.due}, ${row.priority}, 0, 0, ${row.created_at})
-                        RETURNING id, title, due, priority, done, locked, created_at`;
+      return yield* sql`INSERT INTO tasks
+                          (id, owner, command_id, title, due, priority, done, locked, version, created_at)
+                        VALUES
+                          (${row.id}, ${row.owner}, ${row.command_id}, ${row.title}, ${row.due}, ${row.priority}, 0, 0, 1, ${row.created_at})
+                        ON CONFLICT(owner, command_id) DO NOTHING
+                        RETURNING id, title, due, priority, done, locked, version, created_at`;
+    }),
+});
+
+const byCommandQuery = SqlSchema.findOneOption({
+  Request: ByCommand,
+  Result: TaskRow,
+  execute: ({ owner, commandId }) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      return yield* sql`SELECT id, title, due, priority, done, locked, version, created_at
+                        FROM tasks WHERE owner = ${owner} AND command_id = ${commandId}`;
     }),
 });
 
@@ -117,30 +151,32 @@ const findQuery = SqlSchema.findOneOption({
   execute: ({ id, owner }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      return yield* sql`SELECT id, title, due, priority, done, locked, created_at
+      return yield* sql`SELECT id, title, due, priority, done, locked, version, created_at
                         FROM tasks WHERE id = ${id} AND owner = ${owner}`;
     }),
 });
 
-const setDoneQuery = SqlSchema.findOne({
+const setDoneQuery = SqlSchema.findOneOption({
   Request: Done,
   Result: TaskRow,
-  execute: ({ id, owner, done }) =>
+  execute: ({ id, owner, expectedVersion, done }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      return yield* sql`UPDATE tasks SET done = ${done}
-                        WHERE id = ${id} AND owner = ${owner}
-                        RETURNING id, title, due, priority, done, locked, created_at`;
+      return yield* sql`UPDATE tasks
+                        SET done = ${done}, version = version + 1
+                        WHERE id = ${id} AND owner = ${owner} AND version = ${expectedVersion}
+                        RETURNING id, title, due, priority, done, locked, version, created_at`;
     }),
 });
 
 const deleteQuery = SqlSchema.findOneOption({
-  Request: ById,
+  Request: Delete,
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ id, owner }) =>
+  execute: ({ id, owner, expectedVersion }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      return yield* sql`DELETE FROM tasks WHERE id = ${id} AND owner = ${owner}
+      return yield* sql`DELETE FROM tasks
+                        WHERE id = ${id} AND owner = ${owner} AND version = ${expectedVersion}
                         RETURNING id`;
     }),
 });
@@ -172,11 +208,16 @@ export const listAllTasks = (owner: string) =>
     Effect.map((rows) => rows.map(toTask)),
   );
 
-export const createTask = (input: CreateTaskInput, owner: string) =>
+export const createTask = (
+  input: CreateTaskInput,
+  commandId: string,
+  owner: string,
+) =>
   Effect.gen(function* () {
     const task: typeof NewTask.Type = {
       id: crypto.randomUUID(),
       owner,
+      command_id: commandId,
       title: input.title.trim(),
       due: input.due.toISOString(),
       priority: input.priority,
@@ -184,32 +225,67 @@ export const createTask = (input: CreateTaskInput, owner: string) =>
         DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
       ),
     };
-    const row = yield* insertQuery(task).pipe(Effect.orDie);
-    return toTask(row);
+    const inserted = yield* insertQuery(task).pipe(Effect.orDie);
+    if (Option.isSome(inserted)) return toTask(inserted.value);
+    // The command id already exists: a retry must return the original row.
+    const existing = yield* byCommandQuery({ owner, commandId }).pipe(Effect.orDie);
+    if (Option.isSome(existing)) return toTask(existing.value);
+    return yield* Effect.die("CreateTask: command conflict without a row");
   });
 
-export const toggleTask = (id: string, owner: string) =>
+export const toggleTask = (id: string, expectedVersion: number, owner: string) =>
   Effect.gen(function* () {
     const current = yield* findQuery({ id, owner }).pipe(Effect.orDie);
-    if (Option.isNone(current)) return yield* Effect.fail({ message: "Task not found" });
+    if (Option.isNone(current)) {
+      return yield* new TaskNotFound({ id, message: "Task not found" });
+    }
     const task = toTask(current.value);
-    if (task.locked) return yield* Effect.fail({ message: "This task is locked" });
+    if (task.locked) {
+      return yield* new TaskLocked({ id, message: "This task is locked" });
+    }
+    if (task.version !== expectedVersion) {
+      return yield* new TaskConflict({
+        id,
+        message: "This task changed in another tab. Reload and try again.",
+      });
+    }
     const row = yield* setDoneQuery({
       id,
       owner,
+      expectedVersion,
       done: task.done ? 0 : 1,
     }).pipe(Effect.orDie);
-    return toTask(row);
+    if (Option.isNone(row)) {
+      return yield* new TaskConflict({
+        id,
+        message: "This task changed in another tab. Reload and try again.",
+      });
+    }
+    return toTask(row.value);
   });
 
-export const deleteTask = (id: string, owner: string) =>
+export const deleteTask = (id: string, expectedVersion: number, owner: string) =>
   Effect.gen(function* () {
     const current = yield* findQuery({ id, owner }).pipe(Effect.orDie);
-    if (Option.isNone(current)) return yield* Effect.fail({ message: "Task not found" });
-    if (toTask(current.value).locked) {
-      return yield* Effect.fail({ message: "This task is locked" });
+    if (Option.isNone(current)) {
+      return yield* new TaskNotFound({ id, message: "Task not found" });
     }
-    const row = yield* deleteQuery({ id, owner }).pipe(Effect.orDie);
-    if (Option.isNone(row)) return yield* Effect.fail({ message: "Task not found" });
+    const task = toTask(current.value);
+    if (task.locked) {
+      return yield* new TaskLocked({ id, message: "This task is locked" });
+    }
+    if (task.version !== expectedVersion) {
+      return yield* new TaskConflict({
+        id,
+        message: "This task changed in another tab. Reload and try again.",
+      });
+    }
+    const row = yield* deleteQuery({ id, owner, expectedVersion }).pipe(Effect.orDie);
+    if (Option.isNone(row)) {
+      return yield* new TaskConflict({
+        id,
+        message: "This task changed in another tab. Reload and try again.",
+      });
+    }
     return { id: row.value.id };
   });

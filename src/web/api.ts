@@ -5,7 +5,7 @@ import { RpcClient, RpcSerialization } from "effect/rpc";
 import { TasksRpcs } from "../server/rpc.ts";
 import { removeTaskFromList, toggleTaskInList } from "../shared/optimistic.ts";
 import {
-  type CreateTaskInput,
+  type CreateTaskCommand,
   Task,
   type TaskFilter,
   type TaskPage,
@@ -65,17 +65,18 @@ export const optimisticTasks = tasksState.pipe(Atom.optimistic);
 /** Adds a provisional row; the server's id replaces it after `loadTasks()`. */
 export const createTaskOptimistic = optimisticTasks.pipe(
   Atom.optimisticFn({
-    reducer: (current, input: { readonly payload: CreateTaskInput }) =>
+    reducer: (current, input: { readonly payload: CreateTaskCommand }) =>
       AsyncResult.map(current, (tasks) =>
         [
           ...tasks,
           {
             id: `tmp:${crypto.randomUUID()}`,
-            title: input.payload.title.trim(),
-            due: input.payload.due.toISOString(),
-            priority: input.payload.priority,
+            title: input.payload.input.title.trim(),
+            due: input.payload.input.due.toISOString(),
+            priority: input.payload.input.priority,
             done: false,
             locked: false,
+            version: 0,
             createdAt: "1970-01-01T00:00:00.000Z",
           } satisfies Task,
         ],
@@ -89,7 +90,7 @@ export const deleteTaskOptimistic = optimisticTasks.pipe(
   Atom.optimisticFn({
     reducer: (
       current,
-      input: { readonly payload: { readonly id: string } },
+      input: { readonly payload: { readonly id: string; readonly expectedVersion: number } },
     ) =>
       AsyncResult.map(current, (tasks) =>
         removeTaskFromList(tasks, input.payload.id),
@@ -102,7 +103,7 @@ export const toggleTask = optimisticTasks.pipe(
   Atom.optimisticFn({
     reducer: (
       current,
-      input: { readonly payload: { readonly id: string } },
+      input: { readonly payload: { readonly id: string; readonly expectedVersion: number } },
     ) =>
       AsyncResult.map(current, (tasks) =>
         toggleTaskInList(tasks, input.payload.id),

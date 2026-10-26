@@ -9,6 +9,7 @@ const task: Task = {
   priority: "high",
   done: false,
   locked: false,
+  version: 1,
   createdAt: "2026-01-01T00:00:00.000Z",
 };
 

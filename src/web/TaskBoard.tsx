@@ -154,7 +154,9 @@ function TaskRow({
 
   const onToggle = (): Promise<void> => {
     onError(null);
-    return toggle({ payload: { id: task.id } }).then((exit) => {
+    return toggle({
+      payload: { id: task.id, expectedVersion: task.version },
+    }).then((exit) => {
       if (Exit.isFailure(exit)) {
         onError(errorText(exit.cause));
         return;
@@ -165,7 +167,9 @@ function TaskRow({
 
   const onDelete = (): Promise<void> => {
     onError(null);
-    return remove({ payload: { id: task.id } }).then((exit) => {
+    return remove({
+      payload: { id: task.id, expectedVersion: task.version },
+    }).then((exit) => {
       if (Exit.isFailure(exit)) {
         onError(errorText(exit.cause));
         return;
@@ -230,7 +234,9 @@ function CreateTaskForm({
     const previous = form.getValues();
     onError(null);
     form.reset(DEFAULTS);
-    return create({ payload: values }).then((exit) => {
+    return create({
+      payload: { input: values, commandId: crypto.randomUUID() },
+    }).then((exit) => {
       if (Exit.isFailure(exit)) {
         onError(errorText(exit.cause));
         // The optimistic row is rolled back; give the typed values back.

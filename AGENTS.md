@@ -6,6 +6,7 @@ Read `README.md` first; this file is the rules for changing the code.
 
 - `src/server/rpc.ts` (`TasksRpcs`) is the API. The browser client (`src/web/api.ts`), the Worker handlers (`src/server/handlers.ts`) and the tests share it. Change a payload/success/error schema here first.
 - `src/shared/tasks.ts` is the only schema source. Don't hand-write a parallel type or a second validator.
+- **Contract snapshot**: after any intentional payload/success/error change run `pnpm contract:update` and commit `docs/rpc-contract.json` + `.md`. `pnpm check:contract` fails on drift; don't hand-edit the generated files.
 - The Worker handlers must stay thin: `src/server/tasks.ts` is the service, and both the RPC handlers and the SSR preload call it.
 
 ## Boundaries
@@ -16,10 +17,12 @@ Read `README.md` first; this file is the rules for changing the code.
 - **Generated Env**: `pnpm typecheck` runs `cf workers types` from `cloudflare.config.ts`. Don't hand-write `Cloudflare.Env`.
 - **Client data** goes through Effect RPC at `/api/rpc`; don't `fetch` the route directly.
 - **Server-only imports** (`cloudflare:workers`, D1) must be inside a module imported from a server-function handler (dynamic import), never at the top of a module the client also imports. `tasks-fn.ts` deliberately imports `tasks-run.ts` inside the handler.
+- **Boundary gate**: `pnpm check:boundaries` enforces the allowlists for `cloudflare:workers`, `@tanstack/react-start/server`, `createServerFn`, and `Effect.run*`. Adding a new server-only module or edge means updating `scripts/check-boundaries.mjs` (and `.effect-skill.json` for an executable edge), not weakening the rule.
 - **D1** is reached only through `src/server/d1.ts` (`D1Client.layer`) and `SqlSchema` in `src/server/tasks.ts`; keep the per-request binding and typed rows. Do not add a second ORM/schema layer.
 - The cache is `tasksState` + `totalState` + `loadTasks(filter)`. After a mutation, call `loadTasks(filter)`; don't add a second loader cache for the same rows.
 - `/table` is deliberately `ssr: "data-only"` and read-only; keep row actions on `/` unless you also extract the action hook.
 - Optimistic behavior is `Atom.optimistic` + `Atom.optimisticFn` for create/toggle/delete; reducers live in `src/shared/optimistic.ts` and are unit-tested. Create uses a `tmp:` id until `loadTasks()` replaces it; locked rows refuse toggle and delete so the E2E has deterministic rollbacks.
+- **Writes carry CAS/idempotency.** `CreateTask` takes `{ input, commandId }`; toggle/delete take `{ id, expectedVersion }`. Server writes must use the SQL `version`/`command_id` checks in `src/server/tasks.ts`; do not turn them back into unconditional updates. Domain failures are the `TaskNotFound | TaskLocked | TaskConflict` tagged union; branch on `_tag`, not message text.
 
 ## Style (the gate)
 

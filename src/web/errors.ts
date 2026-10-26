@@ -1,6 +1,6 @@
 import { Cause, Option } from "effect";
 
-/** The server's `{ message }` failure, in words for an inline error. */
+/** The server's tagged failure (`TaskLocked`, `TaskConflict`, …), in words. */
 export const errorText = (
   cause: Cause.Cause<unknown>,
   fallback = "The request failed. Please retry.",

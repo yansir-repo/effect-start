@@ -18,8 +18,11 @@
     "dev:vite": "vite dev",
     "build:cf": "cf build",
     "smoke": "node scripts/rpc-smoke.mjs",
-    "verify": "pnpm typecheck && pnpm test && pnpm check:effect && pnpm build && cf deploy --dry-run",
-    "deploy:worker": "cf deploy"
+    "verify": "pnpm typecheck && pnpm test && pnpm check:effect && pnpm check:contract && pnpm check:boundaries && pnpm build && cf deploy --dry-run",
+    "deploy:worker": "cf deploy",
+    "check:contract": "node scripts/check-contract.mjs",
+    "contract:update": "UPDATE_CONTRACT=1 node scripts/check-contract.mjs",
+    "check:boundaries": "node scripts/check-boundaries.mjs"
   },
   "dependencies": {
     "@effect/atom-react": "4.0.5",

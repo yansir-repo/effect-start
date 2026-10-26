@@ -12,9 +12,9 @@ export const TasksHandlers = TasksRpcs.toLayer(
     const user = yield* CurrentUser;
     return {
       ListTasks: (filter) => listTasks(filter, user.id),
-      CreateTask: (input) => createTask(input, user.id),
-      ToggleTask: ({ id }) => toggleTask(id, user.id),
-      DeleteTask: ({ id }) => deleteTask(id, user.id),
+      CreateTask: ({ input, commandId }) => createTask(input, commandId, user.id),
+      ToggleTask: ({ id, expectedVersion }) => toggleTask(id, expectedVersion, user.id),
+      DeleteTask: ({ id, expectedVersion }) => deleteTask(id, expectedVersion, user.id),
     };
   }),
 );

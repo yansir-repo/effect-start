@@ -60,10 +60,14 @@ const rpc = (f) =>
 const existing = await rpc((client) => client.ListTasks({}));
 for (const task of existing.tasks) {
   if (task.title.startsWith("E2E ")) {
-    await rpc((client) => client.DeleteTask({ id: task.id }));
+    await rpc((client) =>
+      client.DeleteTask({ id: task.id, expectedVersion: task.version }),
+    );
   }
   if (task.id === "seed-normal" && task.done) {
-    await rpc((client) => client.ToggleTask({ id: task.id }));
+    await rpc((client) =>
+      client.ToggleTask({ id: task.id, expectedVersion: task.version }),
+    );
   }
 }
 

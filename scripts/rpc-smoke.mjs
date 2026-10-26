@@ -28,24 +28,50 @@ const run = (f) =>
 const initial = await run((client) => client.ListTasks({}));
 console.log("initial:", initial.total, initial.tasks.map((t) => t.id));
 
+const commandId = crypto.randomUUID();
+const createInput = {
+  title: "RPC task",
+  due: new Date("2026-11-01T00:00:00.000Z"),
+  priority: "low",
+};
 const created = await run((client) =>
-  client.CreateTask({
-    title: "RPC task",
-    due: new Date("2026-11-01T00:00:00.000Z"),
-    priority: "low",
-  }),
+  client.CreateTask({ input: createInput, commandId }),
 );
-console.log("created:", created.id, created.title, "due:", created.due);
+console.log("created:", created.id, created.title, "due:", created.due, "version:", created.version);
 
-const toggled = await run((client) => client.ToggleTask({ id: created.id }));
-console.log("toggled done:", toggled.done);
-
-const locked = await run((client) =>
-  client.ToggleTask({ id: "seed-locked" }).pipe(Effect.exit),
+// Same command id: idempotent retry returns the original row.
+const retried = await run((client) =>
+  client.CreateTask({ input: createInput, commandId }),
 );
-console.log("locked exit:", Exit.isFailure(locked));
-if (Exit.isFailure(locked)) console.log(JSON.stringify(locked.cause).slice(0, 240));
+console.log("idempotent create:", retried.id === created.id, retried.version);
+if (retried.id !== created.id) process.exit(1);
 
-await run((client) => client.DeleteTask({ id: created.id }));
+const toggled = await run((client) =>
+  client.ToggleTask({ id: created.id, expectedVersion: created.version }),
+);
+console.log("toggled done:", toggled.done, "version:", toggled.version);
+
+// Stale CAS token must be a typed conflict.
+const stale = await run((client) =>
+  client.ToggleTask({ id: created.id, expectedVersion: created.version }).pipe(Effect.exit),
+);
+console.log("stale exit:", Exit.isFailure(stale));
+if (Exit.isFailure(stale)) console.log(JSON.stringify(stale.cause).slice(0, 300));
+
+const page = await run((client) => client.ListTasks({}));
+const lockedTask = page.tasks.find((task) => task.id === "seed-locked");
+if (lockedTask) {
+  const locked = await run((client) =>
+    client
+      .ToggleTask({ id: lockedTask.id, expectedVersion: lockedTask.version })
+      .pipe(Effect.exit),
+  );
+  console.log("locked exit:", Exit.isFailure(locked));
+  if (Exit.isFailure(locked)) console.log(JSON.stringify(locked.cause).slice(0, 300));
+}
+
+await run((client) =>
+  client.DeleteTask({ id: created.id, expectedVersion: toggled.version }),
+);
 const after = await run((client) => client.ListTasks({}));
 console.log("after delete:", after.total);
