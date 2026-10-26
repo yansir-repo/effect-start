@@ -9,6 +9,4 @@ export interface User {
 /** Local `cf dev` has no Access; this is also the owner of the local seed rows. */
 export const devUser: User = { id: "dev@local", kind: "person" };
 
-export class CurrentUser extends Context.Service<CurrentUser, User>()(
-  "effect-start/CurrentUser",
-) {}
+export class CurrentUser extends Context.Service<CurrentUser, User>()("effect-start/CurrentUser") {}

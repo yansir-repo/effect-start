@@ -22,20 +22,20 @@ const page = (tasks: ReadonlyArray<Task>, total: number, n = 1, size = 2): TaskP
 const all = { status: undefined, q: "" };
 
 describe("optimistic page reducers", () => {
-  it("toggles only the matching task and bumps its version", () => {
+  it("toggles only the matching task and leaves versions to the server", () => {
     const next = togglePage(page([base, other], 2), "a");
     expect(next.tasks.map((task) => [task.done, task.version])).toEqual([
-      [true, 2],
+      [true, 1],
       [false, 1],
     ]);
     expect(next.total).toBe(2);
   });
 
-  it("sets the lock state of one task and bumps its version", () => {
+  it("sets the lock state of one task and leaves versions to the server", () => {
     const next = setLockedInPage(page([base, other], 2), "b", true);
     expect(next.tasks.map((task) => [task.locked, task.version])).toEqual([
       [false, 1],
-      [true, 2],
+      [true, 1],
     ]);
   });
 

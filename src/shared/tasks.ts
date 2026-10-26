@@ -50,10 +50,7 @@ export const CreateTaskInput = Schema.Struct({
 export type CreateTaskInput = typeof CreateTaskInput.Type;
 
 /** A client-generated idempotency key: a retry returns the original row. */
-export const CommandId = Schema.String.check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(100),
-);
+export const CommandId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100));
 
 export const CreateTaskCommand = Schema.Struct({
   input: CreateTaskInput,
@@ -97,14 +94,9 @@ export type SetTaskLockedInput = typeof SetTaskLockedInput.Type;
 export const TaskFilter = Schema.Struct({
   status: Schema.optional(TaskStatus),
   q: Schema.optional(TrimmedText(Schema.String.check(Schema.isMaxLength(120)))),
-  page: Schema.optional(
-    Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)),
-  ),
+  page: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1))),
   pageSize: Schema.optional(
-    Schema.Number.check(
-      Schema.isInt(),
-      Schema.isBetween({ minimum: 1, maximum: 100 }),
-    ),
+    Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 })),
   ),
 });
 export type TaskFilter = typeof TaskFilter.Type;
@@ -121,14 +113,15 @@ export const DEFAULT_PAGE_SIZE = 20;
 
 /**
  * A decoded filter with its defaults applied. The schema already enforced the
- * bounds and trimmed `q`; this only fills the absent fields, once.
+ * bounds and trimmed `q`; `resolveQuery` only fills the absent fields, once.
  */
-export interface TaskQuery {
-  readonly status: TaskStatus | undefined;
-  readonly q: string;
-  readonly page: number;
-  readonly pageSize: number;
-}
+export const TaskQuery = Schema.Struct({
+  status: Schema.UndefinedOr(TaskStatus),
+  q: Schema.String,
+  page: Schema.Number,
+  pageSize: Schema.Number,
+});
+export type TaskQuery = typeof TaskQuery.Type;
 
 export const resolveQuery = (filter: TaskFilter): TaskQuery => ({
   status: filter.status,
@@ -136,6 +129,15 @@ export const resolveQuery = (filter: TaskFilter): TaskQuery => ({
   page: filter.page ?? 1,
   pageSize: filter.pageSize ?? DEFAULT_PAGE_SIZE,
 });
+
+const queryEquivalence = Schema.toEquivalence(TaskQuery);
+
+/** Two filters ask for the same page iff their resolved queries are equal (every field). */
+export const sameQuery = (a: TaskFilter, b: TaskFilter): boolean =>
+  queryEquivalence(resolveQuery(a), resolveQuery(b));
+
+/** Structural equality of tasks, derived from the wire schema. */
+export const sameTask = Schema.toEquivalence(Task);
 
 /**
  * Domain failures are a closed tagged union. The client branches on `_tag`;

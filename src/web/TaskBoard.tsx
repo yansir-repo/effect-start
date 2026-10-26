@@ -4,7 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { DateTime, Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { CircleAlertIcon, InfoIcon, Loader2Icon, PlusIcon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -17,15 +17,16 @@ import { matchesQuery } from "../shared/query.ts";
 import {
   CreateTaskInput,
   resolveQuery,
+  sameQuery,
   type Priority,
   type Task,
   type TaskFilter,
 } from "../shared/tasks.ts";
-import { createTask, optimisticPage, pageAtom, sameQuery } from "./api.ts";
+import { createTask, optimisticPage, pageAtom } from "./api.ts";
 import { failureMessage, isStale } from "./errors.ts";
 import { formatDue, priorityLabel } from "./format.ts";
 import { useHydrated } from "./hydrated.ts";
-import { PriorityLabel } from "./PriorityLabel.tsx";
+import { PriorityLabel, TaskTitle } from "./TaskParts.tsx";
 import { TaskCheckbox, TaskRowActions, useTaskActions, type Track } from "./TaskActions.tsx";
 import { TaskPager, TaskToolbar } from "./TaskFilters.tsx";
 import { TaskTable } from "./TaskTable.tsx";
@@ -49,23 +50,37 @@ export function TaskBoard({
   const source = useAtomValue(pageAtom);
   const refresh = useAtomRefresh(pageAtom);
   const navigate = useNavigate();
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
   const [notice, setNotice] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
   const loaded = Option.getOrUndefined(AsyncResult.value(shown));
   const page = loaded?.page;
+  // The server's rows, to write from (see `useTaskActions`).
+  const served = Option.getOrUndefined(AsyncResult.value(source))?.page.tasks;
+  const confirmed = useMemo(
+    () => new Map((served ?? []).map((task) => [task.id, task] as const)),
+    [served],
+  );
   const loadError = AsyncResult.isFailure(shown)
     ? failureMessage(shown.cause, "Could not load tasks.")
     : undefined;
 
-  const track: Track = (write) => {
-    setError(null);
+  const setError = (subject: string, message: string | undefined) =>
+    setErrors((current) => {
+      const next = new Map(current);
+      if (message === undefined) next.delete(subject);
+      else next.set(subject, message);
+      return next;
+    });
+
+  const track: Track = (subject, write) => {
+    setError(subject, undefined);
     return write().then((exit) => {
       if (Exit.isSuccess(exit)) {
         notifyTasksChanged();
       } else {
-        setError(failureMessage(exit.cause) ?? null);
+        setError(subject, failureMessage(exit.cause));
         if (isStale(exit.cause)) refresh();
       }
       return exit;
@@ -117,11 +132,16 @@ export function TaskBoard({
           {notice}
         </Banner>
       )}
-      {error !== null && (
-        <Banner tone="error" testId="error" onDismiss={() => setError(null)}>
-          {error}
+      {[...errors].map(([subject, message]) => (
+        <Banner
+          key={subject}
+          tone="error"
+          testId="error"
+          onDismiss={() => setError(subject, undefined)}
+        >
+          {message}
         </Banner>
-      )}
+      ))}
 
       <section
         className="overflow-hidden rounded-xl border bg-card shadow-sm"
@@ -160,6 +180,7 @@ export function TaskBoard({
                 total={page.total}
                 page={page.page}
                 pageSize={page.pageSize}
+                confirmed={confirmed}
                 track={track}
               />
             ) : (
@@ -174,6 +195,7 @@ export function TaskBoard({
                   <TaskRow
                     key={task.id}
                     task={task}
+                    confirmed={confirmed.get(task.id)}
                     track={track}
                     onDeleted={() => listRef.current?.focus()}
                   />
@@ -240,14 +262,16 @@ function State({
 
 function TaskRow({
   task,
+  confirmed,
   track,
   onDeleted,
 }: {
   readonly task: Task;
+  readonly confirmed: Task | undefined;
   readonly track: Track;
   readonly onDeleted: () => void;
 }) {
-  const actions = useTaskActions(task, track);
+  const actions = useTaskActions(task, confirmed, track);
   return (
     <li
       className={cn(
@@ -261,15 +285,7 @@ function TaskRow({
     >
       <TaskCheckbox task={task} actions={actions} />
       <div className="grid min-w-0 gap-0.5">
-        <span
-          className={cn(
-            "font-medium wrap-anywhere",
-            task.done && "text-muted-foreground line-through decoration-border",
-          )}
-          data-testid="task-title"
-        >
-          {task.title}
-        </span>
+        <TaskTitle task={task} className="wrap-anywhere" testId="task-title" />
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <PriorityLabel priority={task.priority} />
           <span>Due {formatDue(task.due)}</span>
@@ -317,7 +333,7 @@ function CreateTaskForm({
     onNotice(null);
     // Clear the form with the optimistic row, not after the reload.
     form.reset({ ...defaults, due: typed.due, priority: typed.priority });
-    return track(() => create({ input, commandId: crypto.randomUUID(), filter }))
+    return track("create", () => create({ input, commandId: crypto.randomUUID(), filter }))
       .then((exit) => {
         if (Exit.isFailure(exit)) {
           // The provisional row rolled back; give the typed values back.

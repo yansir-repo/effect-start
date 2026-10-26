@@ -15,9 +15,9 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The native effect-scan binary is local-only; verify:ci covers types,
-      # tests, contract, boundaries and the Worker build.
-      - run: pnpm verify:ci
+      # `vp run ci`: the judgments (JUDGMENTS in vite.config.ts), then the build.
+      # The native effect-scan binary is local-only (pre-push and `vp run verify`).
+      - run: pnpm exec vp run ci
 
   e2e:
     runs-on: ubuntu-latest
@@ -30,11 +30,11 @@ jobs:
           cache: pnpm
       - run: sudo apt-get update && sudo apt-get install -y sqlite3
       - run: pnpm install --frozen-lockfile
-      - run: pnpm db:migrate
-      - run: pnpm db:seed
+      - run: pnpm exec vp run db:migrate
+      - run: pnpm exec vp run db:seed
       - name: Start local Worker
         run: |
-          pnpm dev > /tmp/dev.log 2>&1 &
+          pnpm exec vp run dev > /tmp/dev.log 2>&1 &
           for i in $(seq 1 60); do
             if curl -fsS http://localhost:5173/ >/dev/null 2>&1; then exit 0; fi
             sleep 1
@@ -42,4 +42,4 @@ jobs:
           cat /tmp/dev.log
           exit 1
       - name: Playwright (system Chrome)
-        run: CHROME_PATH=/usr/bin/google-chrome pnpm e2e
+        run: CHROME_PATH=/usr/bin/google-chrome pnpm exec vp run e2e

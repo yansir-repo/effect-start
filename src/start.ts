@@ -1,5 +1,6 @@
 import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
-import { requireUser } from "./server/access.ts";
+import { Exit } from "effect";
+import { authenticate } from "./server/runtime.ts";
 
 const withSecurityHeaders = (request: Request, response: Response): Response => {
   const headers = new Headers(response.headers);
@@ -34,13 +35,12 @@ const withSecurityHeaders = (request: Request, response: Response): Response => 
  * login; this gate is the defense-in-depth for direct requests, and it hands
  * the verified user to everything downstream.
  */
-const securityHeaders = createMiddleware({ type: "request" }).server(
-  ({ next, request }) =>
-    Promise.resolve(next()).then((result) =>
-      result instanceof Response
-        ? withSecurityHeaders(request, result)
-        : { ...result, response: withSecurityHeaders(request, result.response) },
-    ),
+const securityHeaders = createMiddleware({ type: "request" }).server(({ next, request }) =>
+  Promise.resolve(next()).then((result) =>
+    result instanceof Response
+      ? withSecurityHeaders(request, result)
+      : { ...result, response: withSecurityHeaders(request, result.response) },
+  ),
 );
 
 const logRequest = createMiddleware({ type: "request" }).server(({ next, request }) => {
@@ -80,9 +80,10 @@ const csrf = createCsrfMiddleware({
 const requireAccess = createMiddleware({ type: "request" }).server(({ next, request }) => {
   // The one place a request becomes a `User`: routes and server functions read
   // `context.user` instead of verifying the JWT again.
-  return requireUser(request).then(
-    (user) => next({ context: { user } }),
-    () => new Response("Unauthorized", { status: 401 }),
+  return authenticate(request).then((exit) =>
+    Exit.isSuccess(exit)
+      ? next({ context: { user: exit.value } })
+      : new Response("Unauthorized", { status: 401 }),
   );
 });
 

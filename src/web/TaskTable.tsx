@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { Task } from "../shared/tasks.ts";
 import { formatDue } from "./format.ts";
-import { PriorityLabel } from "./PriorityLabel.tsx";
+import { PriorityLabel, TaskTitle } from "./TaskParts.tsx";
 import {
   TaskCheckbox,
   TaskRowActions,
@@ -42,16 +42,7 @@ const columns: ColumnDef<Task>[] = [
   {
     accessorKey: "title",
     header: "Task",
-    cell: ({ row }) => (
-      <span
-        className={cn(
-          "block truncate font-medium",
-          row.original.done && "text-muted-foreground line-through decoration-border",
-        )}
-      >
-        {row.original.title}
-      </span>
-    ),
+    cell: ({ row }) => <TaskTitle task={row.original} className="block truncate" />,
   },
   {
     accessorKey: "due",
@@ -87,14 +78,16 @@ function TableRow({
   row,
   start,
   index,
+  confirmed,
   track,
 }: {
   readonly row: Row<Task>;
   readonly start: number;
   readonly index: number;
+  readonly confirmed: Task | undefined;
   readonly track: Track;
 }) {
-  const actions = useTaskActions(row.original, track);
+  const actions = useTaskActions(row.original, confirmed, track);
   return (
     <RowActions value={actions}>
       <div
@@ -124,12 +117,14 @@ export function TaskTable({
   total,
   page,
   pageSize,
+  confirmed,
   track,
 }: {
   readonly tasks: ReadonlyArray<Task>;
   readonly total: number;
   readonly page: number;
   readonly pageSize: number;
+  readonly confirmed: ReadonlyMap<string, Task>;
   readonly track: Track;
 }) {
   const table = useReactTable({
@@ -195,6 +190,7 @@ export function TaskTable({
                 row={row}
                 start={virtualRow.start}
                 index={(page - 1) * pageSize + virtualRow.index + 2}
+                confirmed={confirmed.get(row.id)}
                 track={track}
               />
             );

@@ -5,10 +5,7 @@ import { TaskFilter } from "../shared/tasks.ts";
 import { RoutePending } from "../web/RouteStates.tsx";
 import { TaskRoute } from "../web/TaskRoute.tsx";
 
-const RouteError = lazyRouteComponent(
-  () => import("../web/RouteStates.tsx"),
-  "RouteError",
-);
+const RouteError = lazyRouteComponent(() => import("../web/RouteStates.tsx"), "RouteError");
 
 /**
  * The list view. The loader validates the URL with the same Effect Schema the

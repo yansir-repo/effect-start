@@ -1,11 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import {
-  HeadContent,
-  Link,
-  Outlet,
-  Scripts,
-  createRootRoute,
-} from "@tanstack/react-router";
+import { HeadContent, Link, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
 import { DownloadIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -54,7 +48,10 @@ function RootDocument(): ReactNode {
       <body>
         <header className="sticky top-0 z-10 border-b bg-background/80 backdrop-blur-md backdrop-saturate-150">
           <div className="mx-auto flex max-w-3xl items-center gap-4 px-5 py-2.5">
-            <a href="/" className="inline-flex items-center gap-2 font-mono text-sm font-semibold whitespace-nowrap no-underline">
+            <a
+              href="/"
+              className="inline-flex items-center gap-2 font-mono text-sm font-semibold whitespace-nowrap no-underline"
+            >
               <span
                 aria-hidden="true"
                 className="size-3.5 rounded-full bg-[conic-gradient(var(--primary)_0_50%,var(--foreground)_50%_100%)]"

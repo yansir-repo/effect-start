@@ -13,7 +13,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const DB_ID = "8b8dca0b-4c6d-4b47-b4b7-be41ff5da3bb";
+import { D1_DATABASE_ID as DB_ID } from "../cloudflare.config.ts";
 const STATE = ".cloudflare/state";
 const D1_DIR = path.join(STATE, "v3/d1/miniflare-D1DatabaseObject");
 
@@ -49,7 +49,9 @@ function migrate() {
 function seed() {
   const sql = fs.readFileSync("migrations/seed/seed.sql");
   const dbs = fs.existsSync(D1_DIR)
-    ? fs.readdirSync(D1_DIR).filter((file) => file.endsWith(".sqlite") && file !== "metadata.sqlite")
+    ? fs
+        .readdirSync(D1_DIR)
+        .filter((file) => file.endsWith(".sqlite") && file !== "metadata.sqlite")
     : [];
   if (dbs.length !== 1) {
     throw new Error(

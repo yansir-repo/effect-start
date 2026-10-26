@@ -1,5 +1,5 @@
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -8,21 +8,18 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { currentTheme, setTheme, THEMES, type Theme } from "./theme.ts";
+import { currentTheme, setTheme, subscribeTheme, THEMES, type Theme } from "./theme.ts";
 
 const LABEL: Record<Theme, string> = { light: "Light", dark: "Dark", system: "System" };
 const ICON = { light: SunIcon, dark: MoonIcon, system: MonitorIcon } as const;
 
 /** The trigger's icon is the resolved scheme (CSS `dark:`), so it needs no state. */
 export function ThemeToggle() {
-  const [theme, setChoice] = useState<Theme>("system");
-  // The server cannot know the stored preference; read it once mounted.
-  useEffect(() => setChoice(currentTheme()), []);
+  // The server cannot know the stored preference, so it renders "system".
+  const theme = useSyncExternalStore(subscribeTheme, currentTheme, () => "system" as const);
 
   const choose = (value: string) => {
-    const next = THEMES.find((candidate) => candidate === value) ?? "system";
-    setTheme(next);
-    setChoice(next);
+    setTheme(THEMES.find((candidate) => candidate === value) ?? "system");
   };
 
   return (

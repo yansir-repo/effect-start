@@ -6,5 +6,32 @@ allowBuilds:
   esbuild: true
   sharp: true
 
+# The toolchain is Vite+ (`vp`): vite is its core (Vite 8 under the vite-plus
+# version number), vitest is the one it drives. Every package that asks for
+# vite/vitest gets these, so there is one Vite in the graph.
 catalog:
   effect: 4.0.5
+  vite: npm:@voidzero-dev/vite-plus-core@1.3.0
+  vitest: 5.0.5
+  vite-plus: 1.3.0
+
+overrides:
+  vite@*: "catalog:"
+  vitest@*: "catalog:"
+
+minimumReleaseAgeExclude:
+  - "@voidzero-dev/vite-plus-core@1.3.0"
+  - "@voidzero-dev/vite-plus-darwin-arm64@1.3.0"
+  - "@voidzero-dev/vite-plus-darwin-x64@1.3.0"
+  - "@voidzero-dev/vite-plus-linux-arm64-gnu@1.3.0"
+  - "@voidzero-dev/vite-plus-linux-arm64-musl@1.3.0"
+  - "@voidzero-dev/vite-plus-linux-x64-gnu@1.3.0"
+  - "@voidzero-dev/vite-plus-linux-x64-musl@1.3.0"
+  - "@voidzero-dev/vite-plus-win32-arm64-msvc@1.3.0"
+  - "@voidzero-dev/vite-plus-win32-x64-msvc@1.3.0"
+  - vite-plus@1.3.0
+
+# Plugins declare `vite ^8`; vite-plus-core *is* Vite 8 under version 1.3.0.
+peerDependencyRules:
+  allowedVersions:
+    vite: "1.3.0"

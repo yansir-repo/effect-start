@@ -11,10 +11,7 @@ const send = (payload: Record<string, unknown>): void => {
     path: typeof location === "undefined" ? undefined : location.pathname,
   });
   if (body.length > LIMIT) return;
-  navigator.sendBeacon(
-    "/api/telemetry",
-    new Blob([body], { type: "application/json" }),
-  );
+  navigator.sendBeacon("/api/telemetry", new Blob([body], { type: "application/json" }));
 };
 
 const vital = (metric: Metric): void => {

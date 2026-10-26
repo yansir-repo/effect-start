@@ -6,5 +6,4 @@ import { Layer } from "effect";
  * request-scoped, and the driver caches prepared statements inside it.
  * `orDie`: a missing/invalid D1 binding is a deployment defect, not a value.
  */
-export const D1Live = (db: D1Database) =>
-  D1Client.layer({ db }).pipe(Layer.orDie);
+export const D1Live = (db: D1Database) => D1Client.layer({ db }).pipe(Layer.orDie);

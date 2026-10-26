@@ -9,9 +9,7 @@ const FORMULA_PREFIX = /^\s*[=+\-@\t\r]/;
 
 export const csvCell = (value: string): string => {
   const neutralized = FORMULA_PREFIX.test(value) ? `'${value}` : value;
-  return /[",\n\r]/.test(neutralized)
-    ? `"${neutralized.replaceAll('"', '""')}"`
-    : neutralized;
+  return /[",\n\r]/.test(neutralized) ? `"${neutralized.replaceAll('"', '""')}"` : neutralized;
 };
 
 export const tasksToCsv = (tasks: ReadonlyArray<Task>): string =>

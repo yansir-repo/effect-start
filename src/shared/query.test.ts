@@ -13,12 +13,18 @@ describe("matchesQuery", () => {
     expect(matchesQuery(task, { status: undefined, q: "readme" })).toBe(true);
     expect(matchesQuery(task, { status: undefined, q: "deploy" })).toBe(false);
     // SQLite does not fold non-ASCII letters; neither does the client.
-    expect(matchesQuery({ title: "Éclair", done: false }, { status: undefined, q: "é" })).toBe(false);
+    expect(matchesQuery({ title: "Éclair", done: false }, { status: undefined, q: "é" })).toBe(
+      false,
+    );
   });
 
   it("treats LIKE wildcards in the query as literal text", () => {
-    expect(matchesQuery({ title: "50% done", done: false }, { status: undefined, q: "50%" })).toBe(true);
-    expect(matchesQuery({ title: "500 done", done: false }, { status: undefined, q: "50%" })).toBe(false);
+    expect(matchesQuery({ title: "50% done", done: false }, { status: undefined, q: "50%" })).toBe(
+      true,
+    );
+    expect(matchesQuery({ title: "500 done", done: false }, { status: undefined, q: "50%" })).toBe(
+      false,
+    );
     expect(escapeLike("50%_a\\b")).toBe("50\\%\\_a\\\\b");
   });
 });

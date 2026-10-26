@@ -94,13 +94,6 @@ export const pageAtom = Api.runtime
   })
   .pipe(Atom.keepAlive);
 
-/** Same query, after defaults: what makes two filters ask for the same page. */
-export const sameQuery = (a: TaskFilter, b: TaskFilter): boolean => {
-  const x = resolveQuery(a);
-  const y = resolveQuery(b);
-  return x.status === y.status && x.q === y.q && x.page === y.page && x.pageSize === y.pageSize;
-};
-
 const onPage =
   (f: (page: TaskPage) => TaskPage) =>
   (loaded: Loaded): Loaded => ({ ...loaded, page: f(loaded.page) });
@@ -155,11 +148,12 @@ export const createTask = optimisticPage.pipe(
 export const toggleTask = Atom.family((id: string) =>
   optimisticPage.pipe(
     Atom.optimisticFn({
-      reducer: (current, expectedVersion: number) =>
-        AsyncResult.map(current, onPage((page) => togglePage(page, id))),
-      fn: call((client, expectedVersion: number) =>
-        client("ToggleTask", { id, expectedVersion }),
-      ),
+      reducer: (current, _expectedVersion: number) =>
+        AsyncResult.map(
+          current,
+          onPage((page) => togglePage(page, id)),
+        ),
+      fn: call((client, expectedVersion: number) => client("ToggleTask", { id, expectedVersion })),
     }),
   ),
 );
@@ -167,11 +161,12 @@ export const toggleTask = Atom.family((id: string) =>
 export const deleteTask = Atom.family((id: string) =>
   optimisticPage.pipe(
     Atom.optimisticFn({
-      reducer: (current, expectedVersion: number) =>
-        AsyncResult.map(current, onPage((page) => removeFromPage(page, id))),
-      fn: call((client, expectedVersion: number) =>
-        client("DeleteTask", { id, expectedVersion }),
-      ),
+      reducer: (current, _expectedVersion: number) =>
+        AsyncResult.map(
+          current,
+          onPage((page) => removeFromPage(page, id)),
+        ),
+      fn: call((client, expectedVersion: number) => client("DeleteTask", { id, expectedVersion })),
     }),
   ),
 );
@@ -180,7 +175,10 @@ export const setTaskLocked = Atom.family((id: string) =>
   optimisticPage.pipe(
     Atom.optimisticFn({
       reducer: (current, request: { readonly expectedVersion: number; readonly locked: boolean }) =>
-        AsyncResult.map(current, onPage((page) => setLockedInPage(page, id, request.locked))),
+        AsyncResult.map(
+          current,
+          onPage((page) => setLockedInPage(page, id, request.locked)),
+        ),
       fn: call((client, request: { readonly expectedVersion: number; readonly locked: boolean }) =>
         client("SetTaskLocked", { id, ...request }),
       ),

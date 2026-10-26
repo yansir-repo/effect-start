@@ -5,10 +5,7 @@ import { TaskFilter } from "../shared/tasks.ts";
 import { RoutePending } from "../web/RouteStates.tsx";
 import { TaskRoute } from "../web/TaskRoute.tsx";
 
-const RouteError = lazyRouteComponent(
-  () => import("../web/RouteStates.tsx"),
-  "RouteError",
-);
+const RouteError = lazyRouteComponent(() => import("../web/RouteStates.tsx"), "RouteError");
 
 /**
  * A selective-SSR page: the loader runs on the server (so the first data page

@@ -15,15 +15,17 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
-import type { Task } from "../shared/tasks.ts";
+import { sameTask, type Task } from "../shared/tasks.ts";
 import { deleteTask, setTaskLocked, toggleTask } from "./api.ts";
 
 /**
- * Every write goes through one tracker: starting a write clears the previous
- * error, finishing it reports (message, stale-page refetch, other tabs). It
- * hands the exit back so the caller can react to its own outcome.
+ * Every write goes through one tracker, keyed by its subject (a task id, or
+ * "create"): starting a write clears that subject's error, finishing it reports
+ * (message, stale-page refetch, other tabs). Errors of different subjects
+ * coexist. It hands the exit back so the caller can react to its own outcome.
  */
 export type Track = <A>(
+  subject: string,
   write: () => Promise<Exit.Exit<A, unknown>>,
 ) => Promise<Exit.Exit<A, unknown>>;
 
@@ -39,34 +41,42 @@ export interface TaskActions {
 }
 
 /**
- * The row actions, shared by the list and the table. A row writes one thing at
- * a time — its next CAS needs the version the previous write produced — so a
- * click while a write is in flight is ignored rather than queued. That guard is
- * not shown: the optimistic value is already on screen.
+ * The row actions, shared by the list and the table.
+ *
+ * `task` is what the row shows (optimistic); `confirmed` is the server's row
+ * from the cache. Writes carry `confirmed.version`, the only version the server
+ * issued. While the two differ the row is unconfirmed (a write or its refetch
+ * is in flight) and clicks are ignored rather than queued: the next CAS needs
+ * the version the previous write produced. That guard is not shown, the
+ * optimistic value is already on screen.
  */
-export function useTaskActions(task: Task, track: Track): TaskActions {
+export function useTaskActions(task: Task, confirmed: Task | undefined, track: Track): TaskActions {
   const toggle = useAtomSet(toggleTask(task.id), { mode: "promiseExit" });
   const remove = useAtomSet(deleteTask(task.id), { mode: "promiseExit" });
   const lock = useAtomSet(setTaskLocked(task.id), { mode: "promiseExit" });
   const toggling = useAtomValue(toggleTask(task.id)).waiting;
   const deleting = useAtomValue(deleteTask(task.id)).waiting;
   const locking = useAtomValue(setTaskLocked(task.id)).waiting;
-  const busy = toggling || deleting || locking;
   const provisional = task.id.startsWith("tmp:");
-  const idle = !busy && !provisional;
+  const server =
+    !toggling && !deleting && !locking && confirmed !== undefined && sameTask(task, confirmed)
+      ? confirmed
+      : undefined;
 
   return {
     provisional,
     frozen: provisional || task.locked,
     toggle: () => {
-      if (idle && !task.locked) void track(() => toggle(task.version));
+      if (server !== undefined && !server.locked) void track(task.id, () => toggle(server.version));
     },
     setLocked: (locked) => {
-      if (idle) void track(() => lock({ expectedVersion: task.version, locked }));
+      if (server !== undefined) {
+        void track(task.id, () => lock({ expectedVersion: server.version, locked }));
+      }
     },
     remove: () =>
-      idle && !task.locked
-        ? track(() => remove(task.version)).then(Exit.isSuccess)
+      server !== undefined && !server.locked
+        ? track(task.id, () => remove(server.version)).then(Exit.isSuccess)
         : Promise.resolve(false),
   };
 }

@@ -19,8 +19,14 @@ const parse = (value: string | null | undefined): Theme =>
  */
 export const themeBootScript = `document.documentElement.dataset.theme=(function(v){return v==="light"||v==="dark"?v:"system"})(localStorage.getItem("${KEY}"))`;
 
-export const currentTheme = (): Theme =>
-  typeof document === "undefined" ? "system" : parse(document.documentElement.dataset.theme);
+export const currentTheme = (): Theme => parse(document.documentElement.dataset.theme);
+
+/** The attribute is the state: subscribers hear every change to it. */
+export const subscribeTheme = (onChange: () => void): (() => void) => {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+  return () => observer.disconnect();
+};
 
 export const setTheme = (theme: Theme): void => {
   document.documentElement.dataset.theme = theme;

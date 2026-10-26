@@ -5,20 +5,20 @@ import type { Task, TaskPage, TaskQuery } from "./tasks.ts";
  * Optimistic reducers over a whole page, so rows and `total` move together and
  * roll back together. They are pure and unit-tested; the cache applies them
  * through `Atom.optimisticFn`.
+ *
+ * They never touch `version`: the server is the only author of versions. A
+ * row whose shown value differs from the server's is unconfirmed, and the UI
+ * does not write from it (`useTaskActions`).
  */
 
 export const togglePage = (page: TaskPage, id: string): TaskPage => ({
   ...page,
-  tasks: page.tasks.map((task) =>
-    task.id === id ? { ...task, done: !task.done, version: task.version + 1 } : task,
-  ),
+  tasks: page.tasks.map((task) => (task.id === id ? { ...task, done: !task.done } : task)),
 });
 
 export const setLockedInPage = (page: TaskPage, id: string, locked: boolean): TaskPage => ({
   ...page,
-  tasks: page.tasks.map((task) =>
-    task.id === id ? { ...task, locked, version: task.version + 1 } : task,
-  ),
+  tasks: page.tasks.map((task) => (task.id === id ? { ...task, locked } : task)),
 });
 
 export const removeFromPage = (page: TaskPage, id: string): TaskPage =>

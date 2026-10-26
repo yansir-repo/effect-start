@@ -17,11 +17,7 @@ describe("React Hook Form × Effect Schema", () => {
   });
 
   it("returns field-keyed Effect issues without a decoded value", async () => {
-    const result = await resolver(
-      { title: "", due: "not-a-date", priority: "high" },
-      {},
-      options,
-    );
+    const result = await resolver({ title: "", due: "not-a-date", priority: "high" }, {}, options);
     expect(Object.keys(result.errors).sort()).toEqual(["due", "title"]);
     expect(result.values).toEqual({});
   });

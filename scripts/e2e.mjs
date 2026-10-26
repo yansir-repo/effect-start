@@ -4,7 +4,7 @@
  *   optimistic create/toggle/delete with rollback, the CSV server route,
  *   and selective SSR on /table.
  *
- * Usage: `pnpm e2e` against a running dev server (BASE_URL, default :5173).
+ * Usage: `vp run e2e` against a running dev server (BASE_URL, default :5173).
  * Deployed URLs use the Access service token from .dev.vars.
  */
 import assert from "node:assert/strict";
@@ -35,7 +35,7 @@ if (chrome === undefined) {
 const health = await fetch(base, { headers: access }).catch(() => null);
 if (health === null || health.status !== 200) {
   throw new Error(
-    `No authorized server at ${base}; run \`pnpm dev\` (or set BASE_URL and .dev.vars)`,
+    `No authorized server at ${base}; run \`vp run dev\` (or set BASE_URL and .dev.vars)`,
   );
 }
 
@@ -45,10 +45,7 @@ const protocol = RpcClient.layerProtocolHttp({
     Object.keys(access).length === 0
       ? client
       : HttpClient.mapRequest(client, HttpClientRequest.setHeaders(access)),
-}).pipe(
-  Layer.provide(FetchHttpClient.layer),
-  Layer.provide(RpcSerialization.layerJson),
-);
+}).pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(RpcSerialization.layerJson));
 const rpc = (f) =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -71,9 +68,7 @@ for (const task of existing.tasks) {
     await rpc((client) => client.DeleteTask({ id: task.id, expectedVersion: version }));
   }
   if (task.id === "seed-normal" && task.done) {
-    await rpc((client) =>
-      client.ToggleTask({ id: task.id, expectedVersion: task.version }),
-    );
+    await rpc((client) => client.ToggleTask({ id: task.id, expectedVersion: task.version }));
   }
 }
 
@@ -136,7 +131,7 @@ if (process.env.UPDATE_ARIA === "1") {
   assert.equal(
     ariaSnapshot.trim(),
     fs.readFileSync(ariaPath, "utf8").trim(),
-    "the form ARIA snapshot changed; review it, then run UPDATE_ARIA=1 pnpm e2e",
+    "the form ARIA snapshot changed; review it, then run UPDATE_ARIA=1 vp run e2e",
   );
 }
 console.log("PASS aria snapshot: form structure");
@@ -148,58 +143,116 @@ await page.locator('[data-testid="title-error"]').waitFor();
 assert.equal(rpcBodies.length, 0, "validation failure must not call the RPC");
 console.log("PASS form validation: Effect Schema error shown, no RPC");
 
-// Slow every RPC response so the optimistic frame is observable.
-await page.route(/\/api\/rpc\/?$/, async (route) => {
-  const response = await route.fetch();
-  await new Promise((resolve) => setTimeout(resolve, 700));
-  await route.fulfill({ response });
-});
+/**
+ * Assertions wait for a state, never for a duration: `eventually` re-checks a
+ * condition until it holds (or fails after the timeout).
+ */
+const eventually = async (check, message, timeout = 10_000) => {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const ok = await Promise.resolve()
+      .then(check)
+      .catch(() => false);
+    if (ok) return;
+    if (Date.now() > deadline) throw new assert.AssertionError({ message });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+};
 
-// 4. Optimistic create.
+const RPC = /\/api\/rpc\/?$/;
+
+/**
+ * The RPC gate. While closed, every RPC response is held until the test
+ * releases it, so "the request is in flight" is a state the test controls:
+ * optimistic UI is asserted while a write is held, rollback/confirmation after
+ * it is released, and the refetch it triggers is held and released the same
+ * way. Nothing depends on how fast the machine or the server is.
+ */
+const gate = async (target) => {
+  const held = [];
+  const waiters = [];
+  let closed = false;
+  const notify = () => {
+    for (const waiter of [...waiters]) {
+      const index = held.findIndex((entry) => entry.tag === waiter.tag);
+      if (index !== -1) {
+        waiters.splice(waiters.indexOf(waiter), 1);
+        waiter.resolve(held.splice(index, 1)[0]);
+      }
+    }
+  };
+  await target.route(RPC, async (route) => {
+    if (!closed) return route.continue();
+    const tag = JSON.parse(route.request().postData() ?? "{}").tag;
+    const response = await route.fetch();
+    await new Promise((release) => {
+      held.push({ tag, release });
+      notify();
+    });
+    await route.fulfill({ response });
+  });
+  /** Resolves with the held request once one with this tag arrives. */
+  const next = (tag) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`no ${tag} request arrived`)), 10_000);
+      waiters.push({ tag, resolve: (entry) => (clearTimeout(timer), resolve(entry)) });
+      notify();
+    });
+  return {
+    close: () => {
+      closed = true;
+    },
+    open: () => {
+      closed = false;
+      for (const entry of held.splice(0)) entry.release();
+    },
+    next,
+    /** Wait for a request with this tag, run `whileHeld`, then deliver its response. */
+    hold: async (tag, whileHeld = async () => {}) => {
+      const entry = await next(tag);
+      await whileHeld();
+      entry.release();
+    },
+  };
+};
+
+const rpcGate = await gate(page);
+rpcGate.close();
+
+const titled = (text) => page.locator('[data-testid="task-title"]', { hasText: text });
+
+// 4. Optimistic create: the row, the cleared form and the total appear while
+// CreateTask is held; the refetch it triggers does not dim the list; the
+// server row then replaces the provisional one.
 const title = `E2E ${Date.now()}`;
 await page.fill('[data-testid="title"]', title);
 await page.fill('[data-testid="due"]', "2026-12-15");
 await page.selectOption('[data-testid="priority"]', "high");
-const rpcBeforeCreate = rpcBodies.length;
 await page.click('[data-testid="create-submit"]');
-await page.waitForTimeout(120);
-assert.ok(
-  (await page.locator('[data-testid="task-title"]', { hasText: title }).count()) > 0,
-  "the new row must render optimistically before the server answers",
-);
-assert.equal(
-  await page.inputValue('[data-testid="title"]'),
-  "",
-  "the form must clear with the optimistic row, not after the reload",
-);
-assert.equal(
-  Number(await page.locator('[data-testid="task-count"]').innerText()),
-  initialTotal + 1,
-  "the total must increment with the optimistic row",
-);
-await page.waitForTimeout(900);
-assert.equal(
-  await page.locator(".sheet[data-switching]").count(),
-  0,
-  "refetching the same page after a write must not dim the list",
-);
-await page.waitForTimeout(1_600);
-assert.equal(
-  await page.locator('[data-testid="task-title"]', { hasText: title }).count(),
-  1,
-  "the provisional row must be replaced by the server row",
-);
-assert.ok(rpcBodies.length > rpcBeforeCreate, "CreateTask must trigger a ListTasks refetch");
-assert.match(rpcBodies.slice(rpcBeforeCreate).join("\n"), /CreateTask/);
-assert.match(rpcBodies.slice(rpcBeforeCreate).join("\n"), /ListTasks/);
-console.log("PASS optimistic create + CreateTask/ListTasks invalidation");
-
-const listRefetch = () =>
-  page.waitForResponse(
-    (response) =>
-      response.url().includes("/api/rpc") &&
-      (response.request().postData() ?? "").includes("ListTasks"),
+await rpcGate.hold("CreateTask", async () => {
+  await eventually(async () => (await titled(title).count()) === 1, "the provisional row renders");
+  assert.equal(await page.inputValue('[data-testid="title"]'), "", "the form clears with it");
+  assert.equal(
+    Number(await page.locator('[data-testid="task-count"]').innerText()),
+    initialTotal + 1,
+    "the total increments with it",
   );
+  assert.equal(await page.locator('[data-testid^="task-tmp:"]').count(), 1, "it is provisional");
+});
+await rpcGate.hold("ListTasks", async () => {
+  assert.equal(
+    await page.locator("[data-switching]").count(),
+    0,
+    "refetching the same page after a write must not dim the list",
+  );
+});
+await eventually(
+  async () =>
+    (await page.locator('[data-testid^="task-tmp:"]').count()) === 0 &&
+    (await titled(title).count()) === 1,
+  "the server row replaces the provisional one",
+);
+console.log("PASS optimistic create + CreateTask/ListTasks invalidation");
 
 /**
  * Another client changes the row (lock, then unlock: same content, version
@@ -217,23 +270,26 @@ const changeElsewhere = async (rowTitle) => {
   );
 };
 
-// 5. Optimistic toggle success.
 const createdRow = page.locator("li", { hasText: title });
 const createdId = (await createdRow.getAttribute("data-testid")).slice("task-".length);
 const createdToggle = createdRow.locator('[role="checkbox"]');
+const checked = (expected) => async () => (await createdToggle.isChecked()) === expected;
+
+// 5. Optimistic toggle: checked while ToggleTask is held, and still after the
+// refetch.
 await createdToggle.click();
-await page.waitForTimeout(120);
-assert.equal(await createdToggle.isChecked(), true, "the toggle must render optimistically");
-await page.waitForTimeout(2_500);
-assert.equal(await createdToggle.isChecked(), true, "the server truth must keep the value");
+await rpcGate.hold("ToggleTask", () => eventually(checked(true), "the toggle renders at once"));
+await rpcGate.hold("ListTasks");
+await eventually(checked(true), "the server truth keeps the value");
 console.log("PASS optimistic success: immediate + persisted");
 
 // 6. Lock and unlock from the row. A locked row refuses toggle and delete.
 const lockButton = page.locator(`[data-testid="lock-${createdId}"]`);
-let refetch = listRefetch();
+const pressed = (value) => async () => (await lockButton.getAttribute("aria-pressed")) === value;
 await lockButton.click();
-await refetch;
-assert.equal(await lockButton.getAttribute("aria-pressed"), "true");
+await rpcGate.hold("SetTaskLocked", () => eventually(pressed("true"), "the lock renders at once"));
+await rpcGate.hold("ListTasks");
+await eventually(pressed("true"), "the lock is kept");
 assert.equal(await createdToggle.isDisabled(), true, "a locked row's checkbox is disabled");
 assert.equal(
   await page.locator(`[data-testid="delete-${createdId}"]`).isDisabled(),
@@ -242,76 +298,66 @@ assert.equal(
 );
 const lockedOnServer = await rpc((client) => client.ListTasks({ q: title }));
 assert.equal(lockedOnServer.tasks[0].locked, true, "the lock is persisted");
-refetch = listRefetch();
 await lockButton.click();
-await refetch;
-assert.equal(await lockButton.getAttribute("aria-pressed"), "false");
+await rpcGate.hold("SetTaskLocked");
+await rpcGate.hold("ListTasks");
+await eventually(pressed("false"), "the unlock is kept");
 assert.equal(await createdToggle.isDisabled(), false, "unlocking re-enables the row");
 console.log("PASS lock/unlock: persisted, locked row disabled, unlock restores");
 
-// 7. Toggle rollback: a stale version is refused and the checkbox returns.
+// 7. Toggle rollback: a stale version is refused; the checkbox returns as soon
+// as the refusal arrives, and the refetch confirms it.
 await changeElsewhere(title);
-refetch = listRefetch();
 await createdToggle.click();
-await page.waitForTimeout(120);
-assert.equal(await createdToggle.isChecked(), false, "the stale toggle renders optimistically");
-await page.locator('[data-testid="error"]').waitFor({ timeout: 10_000 });
-assert.match(await page.locator('[data-testid="error"]').innerText(), /changed/i);
-await refetch;
-assert.equal(await createdToggle.isChecked(), true, "a refused toggle must roll back");
+await rpcGate.hold("ToggleTask", () =>
+  eventually(checked(false), "the stale toggle renders optimistically"),
+);
+await eventually(checked(true), "a refused toggle rolls back");
+await eventually(
+  async () => /changed/i.test(await page.locator('[data-testid="error"]').innerText()),
+  "the conflict is explained",
+);
+await rpcGate.hold("ListTasks");
+await eventually(checked(true), "the refetched page agrees");
 console.log("PASS optimistic rollback: stale toggle reverts");
 
 // 8. Delete rollback: a stale delete is refused and the row returns.
 await changeElsewhere(title);
-refetch = listRefetch();
 await createdRow.locator('[data-testid^="delete-"]').click();
 await page.locator('[data-testid^="confirm-delete-"]').click();
-await page.waitForTimeout(120);
-assert.equal(
-  await page.locator('[data-testid="task-title"]', { hasText: title }).count(),
-  0,
-  "the stale delete must remove the row optimistically first",
+await rpcGate.hold("DeleteTask", () =>
+  eventually(async () => (await titled(title).count()) === 0, "the row is removed at once"),
 );
-await page.locator('[data-testid="error"]').waitFor({ timeout: 10_000 });
-await refetch;
-assert.equal(
-  await page.locator('[data-testid="task-title"]', { hasText: title }).count(),
-  1,
-  "a refused delete must roll the row back",
-);
+await eventually(async () => (await titled(title).count()) === 1, "a refused delete rolls back");
+await rpcGate.hold("ListTasks");
+await eventually(async () => (await titled(title).count()) === 1, "the refetched page agrees");
 console.log("PASS optimistic delete rollback: row returns");
 
-// 8b. Optimistic delete, then the refetch it triggers. Waiting for that
-// ListTasks matters: a write that overlaps a successful one rolls back to the
-// refetched server page, not to a snapshot from before the success.
-refetch = listRefetch();
+// 8b. Optimistic delete, confirmed by the refetch.
 await createdRow.locator('[data-testid^="delete-"]').click();
 await page.locator('[data-testid^="confirm-delete-"]').click();
-await page.waitForTimeout(120);
-assert.equal(
-  await page.locator('[data-testid="task-title"]', { hasText: title }).count(),
-  0,
-  "the delete must render optimistically",
+await rpcGate.hold("DeleteTask", () =>
+  eventually(async () => (await titled(title).count()) === 0, "the delete renders at once"),
 );
-await refetch;
-assert.equal(
-  await page.locator('[data-testid="task-title"]', { hasText: title }).count(),
-  0,
-  "the server page no longer has the row",
-);
+await rpcGate.hold("ListTasks");
+await eventually(async () => (await titled(title).count()) === 0, "the server page has no row");
 console.log("PASS optimistic delete + ListTasks invalidation");
+
+rpcGate.open();
 
 // 9. URL search + Pacer debounce.
 await page.fill('[data-testid="search"]', "Locked");
 await page.waitForURL(/q=Locked/, { timeout: 5_000 });
-await page.waitForTimeout(900);
-assert.ok(
-  (await page.locator('[data-testid="task-title"]').count()) >= 1,
-  "the filtered page must show the locked task",
-);
+await eventually(async () => {
+  const titles = await page.locator('[data-testid="task-title"]').allInnerTexts();
+  return titles.length >= 1 && titles.every((text) => /locked/i.test(text));
+}, "the server filter narrows the page to matching rows");
 await page.fill('[data-testid="search"]', "");
 await page.waitForURL((url) => !url.searchParams.has("q"), { timeout: 5_000 });
-await page.waitForTimeout(900);
+await eventually(
+  async () => (await page.locator('[data-testid="task-title"]').count()) === initialTotal,
+  "clearing the search restores the full page",
+);
 console.log("PASS search: URL-driven filter + Pacer debounce");
 
 // 10. Server-side pagination through the URL.
@@ -353,7 +399,7 @@ const tableToggled = tablePage.waitForResponse(
 );
 await tableToggle.click();
 await tableToggled;
-assert.equal(await tableToggle.isChecked(), true, "the table toggle is persisted");
+await eventually(async () => await tableToggle.isChecked(), "the table toggle is persisted");
 const tableUntoggled = tablePage.waitForResponse(
   (response) =>
     response.url().includes("/api/rpc") &&
@@ -361,14 +407,21 @@ const tableUntoggled = tablePage.waitForResponse(
 );
 await tableToggle.click();
 await tableUntoggled;
-assert.equal(await tableToggle.isChecked(), false, "the table toggle reverts on a second click");
+await eventually(
+  async () => !(await tableToggle.isChecked()),
+  "the table toggle reverts on a second click",
+);
 assert.equal(
-  await tablePage.locator('[data-testid="table-task-seed-normal"] [data-testid="delete-seed-normal"]').count(),
+  await tablePage
+    .locator('[data-testid="table-task-seed-normal"] [data-testid="delete-seed-normal"]')
+    .count(),
   1,
   "table rows offer delete",
 );
 assert.equal(
-  await tablePage.locator('[data-testid="table-task-seed-locked"] [data-testid="delete-seed-locked"]').isDisabled(),
+  await tablePage
+    .locator('[data-testid="table-task-seed-locked"] [data-testid="delete-seed-locked"]')
+    .isDisabled(),
   true,
   "a locked table row cannot be deleted",
 );
@@ -424,12 +477,8 @@ assert.equal(await write({}), 204, "machine client");
 console.log("PASS csrf: cross-site writes 403, same-origin and machine clients pass");
 
 // 15. Browser accessibility gate (critical violations).
-const a11y = await new AxeBuilder({ page })
-  .withTags(["wcag2a", "wcag2aa"])
-  .analyze();
-const critical = a11y.violations.filter(
-  (violation) => violation.impact === "critical",
-);
+const a11y = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+const critical = a11y.violations.filter((violation) => violation.impact === "critical");
 assert.deepEqual(
   critical.map((violation) => violation.id),
   [],
@@ -441,7 +490,9 @@ console.log(`PASS a11y: ${a11y.violations.length} non-critical violation(s)`);
 // before paint on the next load.
 const themePage = await context.newPage();
 await themePage.goto(base, { waitUntil: "networkidle" });
-const lightBackground = await themePage.evaluate(() => getComputedStyle(document.body).backgroundColor);
+const lightBackground = await themePage.evaluate(
+  () => getComputedStyle(document.body).backgroundColor,
+);
 await themePage.click('[data-testid="theme-toggle"]');
 await themePage.click('[data-testid="theme-dark"]');
 assert.equal(await themePage.evaluate(() => document.documentElement.dataset.theme), "dark");
@@ -451,9 +502,13 @@ assert.equal(
   "dark",
   "the stored theme is applied on load",
 );
-const darkBackground = await themePage.evaluate(() => getComputedStyle(document.body).backgroundColor);
+const darkBackground = await themePage.evaluate(
+  () => getComputedStyle(document.body).backgroundColor,
+);
 assert.notEqual(darkBackground, lightBackground, "dark changes the background token");
-const darkA11y = await new AxeBuilder({ page: themePage }).withTags(["wcag2a", "wcag2aa"]).analyze();
+const darkA11y = await new AxeBuilder({ page: themePage })
+  .withTags(["wcag2a", "wcag2aa"])
+  .analyze();
 assert.deepEqual(
   darkA11y.violations.filter((violation) => violation.impact === "critical").map((v) => v.id),
   [],
@@ -472,9 +527,7 @@ const mobilePage = await mobile.newPage();
 await mobilePage.goto(base, { waitUntil: "networkidle" });
 await mobilePage.locator('[data-testid="title"]').waitFor();
 assert.equal(
-  await mobilePage.evaluate(
-    () => document.documentElement.scrollWidth <= window.innerWidth + 1,
-  ),
+  await mobilePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
   true,
   "390px viewport must not overflow horizontally",
 );
@@ -499,6 +552,12 @@ await syncPage
   .waitFor({ timeout: 15_000 });
 console.log("PASS multi-tab: BroadcastChannel invalidation");
 await syncPage.close();
+
+// Leave the data as found: remove this run's rows.
+const leftovers = await rpc((client) => client.ListTasks({ q: "E2E", pageSize: 100 }));
+for (const task of leftovers.tasks.filter((task) => task.title.startsWith("E2E "))) {
+  await rpc((client) => client.DeleteTask({ id: task.id, expectedVersion: task.version }));
+}
 
 assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join("\n")}`);
 await browser.close();

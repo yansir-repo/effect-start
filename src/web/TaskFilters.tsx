@@ -130,10 +130,20 @@ export function TaskPager({
         </span>
       </span>
       <div className="flex gap-1">
-        <PageLink to={to} search={{ ...filter, page: page.page - 1 }} enabled={page.page > 1} testId="prev-page">
+        <PageLink
+          to={to}
+          search={{ ...filter, page: page.page - 1 }}
+          enabled={page.page > 1}
+          testId="prev-page"
+        >
           <ChevronLeftIcon /> Previous
         </PageLink>
-        <PageLink to={to} search={{ ...filter, page: page.page + 1 }} enabled={page.page < pages} testId="next-page">
+        <PageLink
+          to={to}
+          search={{ ...filter, page: page.page + 1 }}
+          enabled={page.page < pages}
+          testId="next-page"
+        >
           Next <ChevronRightIcon />
         </PageLink>
       </div>

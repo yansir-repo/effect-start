@@ -2,10 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
-import { env } from "cloudflare:workers";
-import { D1Live } from "../../server/d1.ts";
 import { TasksHandlers } from "../../server/handlers.ts";
-import { CurrentUser, type User } from "../../server/user.ts";
+import { requestLayer } from "../../server/runtime.ts";
+import type { User } from "../../server/user.ts";
 import { TasksRpcs } from "../../shared/rpc.ts";
 
 /**
@@ -27,8 +26,7 @@ const build = (user: User) =>
       protocol: "http",
     }).pipe(
       Layer.provide(TasksHandlers),
-      Layer.provide(Layer.succeed(CurrentUser, user)),
-      Layer.provide(D1Live(env.DB)),
+      Layer.provide(requestLayer(user)),
       Layer.provide(RpcSerialization.layerJson),
     ),
     { disableLogger: true },

@@ -10,8 +10,8 @@ import { TaskFilter, type TaskPage } from "../shared/tasks.ts";
 export const getTasks = createServerFn({ method: "POST" })
   .validator(Schema.toStandardSchemaV1(TaskFilter))
   .handler(({ data, context }) =>
-    import("./tasks-run.ts").then(
-      (module): Promise<TaskPage> => module.runGetTasks(data, context.user.id),
+    import("./runtime.ts").then((module): Promise<TaskPage> =>
+      module.runGetTasks(context.user, data),
     ),
   );
 

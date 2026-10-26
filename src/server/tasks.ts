@@ -2,40 +2,41 @@ import { Clock, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { escapeLike } from "../shared/query.ts";
 import {
-  Priority,
   resolveQuery,
+  Task,
   TaskConflict,
   TaskLocked,
   TaskNotFound,
-  TaskStatus,
+  TaskQuery,
   type CreateTaskInput,
-  type Task,
   type TaskFilter,
   type TaskPage,
 } from "../shared/tasks.ts";
+import { CurrentUser } from "./user.ts";
 
-/** The D1 row shape (snake_case); `done`/`locked` are SQLite integers. */
-const TaskRow = Schema.Struct({
-  id: Schema.String,
-  title: Schema.String,
-  due: Schema.String,
-  priority: Priority,
-  done: Schema.Number,
-  locked: Schema.Number,
-  version: Schema.Number,
-  created_at: Schema.String,
-});
-type TaskRow = typeof TaskRow.Type;
+/**
+ * The D1 row is `Task` on the wire, with SQLite's encodings: booleans are 0/1
+ * and `createdAt` is `created_at`. One codec in both directions, derived from
+ * the wire schema, so a new `Task` field is a compile error here, not a
+ * silently dropped column.
+ */
+const rowFields = {
+  ...Task.fields,
+  done: Schema.BooleanFromBit,
+  locked: Schema.BooleanFromBit,
+};
+const rowKeys = { createdAt: "created_at" } as const;
+const TaskFromRow = Schema.Struct(rowFields).pipe(Schema.encodeKeys(rowKeys));
 
 /** A page row carries the window count, so rows and total share one snapshot. */
-const PageRow = Schema.Struct({ ...TaskRow.fields, total: Schema.Number });
-type PageRow = typeof PageRow.Type;
+const PageRow = Schema.Struct({ ...rowFields, total: Schema.Number }).pipe(
+  Schema.encodeKeys(rowKeys),
+);
+
+const COLUMNS = "id, title, due, priority, done, locked, version, created_at";
 
 const ById = Schema.Struct({ id: Schema.String, owner: Schema.String });
-const ByCommand = Schema.Struct({
-  owner: Schema.String,
-  commandId: Schema.String,
-});
+const ByCommand = Schema.Struct({ owner: Schema.String, commandId: Schema.String });
 const Versioned = Schema.Struct({
   id: Schema.String,
   owner: Schema.String,
@@ -45,36 +46,20 @@ const Owner = Schema.Struct({ owner: Schema.String });
 const NewTask = Schema.Struct({
   id: Schema.String,
   owner: Schema.String,
-  command_id: Schema.String,
+  commandId: Schema.String,
   title: Schema.String,
   due: Schema.String,
-  priority: Priority,
-  created_at: Schema.String,
+  priority: Task.fields.priority,
+  createdAt: Schema.String,
 });
-const TaskQuery = Schema.Struct({
-  owner: Schema.String,
-  status: Schema.UndefinedOr(TaskStatus),
-  q: Schema.String,
-  page: Schema.Number,
-  pageSize: Schema.Number,
-});
-
-const toTask = (row: TaskRow): Task => ({
-  id: row.id,
-  title: row.title,
-  due: row.due,
-  priority: row.priority,
-  done: row.done === 1,
-  locked: row.locked === 1,
-  version: row.version,
-  createdAt: row.created_at,
-});
+const PageQuery = Schema.Struct({ owner: Schema.String, ...TaskQuery.fields });
 
 /**
  * The query's predicate, built once for both the page and the fallback count.
- * It is the SQL side of `matchesQuery` in `src/shared/query.ts`.
+ * It is the SQL side of `matchesQuery` in `src/shared/query.ts`; the two are
+ * proven equal by `tasks.test.ts` against SQLite.
  */
-const whereFor = (sql: SqlClient.SqlClient, query: typeof TaskQuery.Type) =>
+const whereFor = (sql: SqlClient.SqlClient, query: typeof PageQuery.Type) =>
   sql.and([
     sql`owner = ${query.owner}`,
     ...(query.status === undefined ? [] : [sql`done = ${query.status === "done" ? 1 : 0}`]),
@@ -83,13 +68,12 @@ const whereFor = (sql: SqlClient.SqlClient, query: typeof TaskQuery.Type) =>
 
 /** `id` breaks `created_at` ties, so OFFSET pages are a partition of one total order. */
 const pageQuery = SqlSchema.findAll({
-  Request: TaskQuery,
+  Request: PageQuery,
   Result: PageRow,
   execute: (query) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      return yield* sql`SELECT id, title, due, priority, done, locked, version, created_at,
-                               COUNT(*) OVER() AS total
+      return yield* sql`SELECT ${sql.literal(COLUMNS)}, COUNT(*) OVER() AS total
                         FROM tasks WHERE ${whereFor(sql, query)}
                         ORDER BY created_at ASC, id ASC
                         LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}`;
@@ -97,7 +81,7 @@ const pageQuery = SqlSchema.findAll({
 });
 
 const countQuery = SqlSchema.findOne({
-  Request: TaskQuery,
+  Request: PageQuery,
   Result: Schema.Struct({ total: Schema.Number }),
   execute: (query) =>
     Effect.gen(function* () {
@@ -108,57 +92,55 @@ const countQuery = SqlSchema.findOne({
 
 const allQuery = SqlSchema.findAll({
   Request: Owner,
-  Result: TaskRow,
+  Result: TaskFromRow,
   execute: ({ owner }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      return yield* sql`SELECT id, title, due, priority, done, locked, version, created_at
-                        FROM tasks WHERE owner = ${owner}
+      return yield* sql`SELECT ${sql.literal(COLUMNS)} FROM tasks WHERE owner = ${owner}
                         ORDER BY created_at ASC, id ASC`;
     }),
 });
 
 const insertQuery = SqlSchema.findOneOption({
   Request: NewTask,
-  Result: TaskRow,
+  Result: TaskFromRow,
   execute: (row) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       return yield* sql`INSERT INTO tasks
                           (id, owner, command_id, title, due, priority, done, locked, version, created_at)
                         VALUES
-                          (${row.id}, ${row.owner}, ${row.command_id}, ${row.title}, ${row.due}, ${row.priority}, 0, 0, 1, ${row.created_at})
+                          (${row.id}, ${row.owner}, ${row.commandId}, ${row.title}, ${row.due}, ${row.priority}, 0, 0, 1, ${row.createdAt})
                         ON CONFLICT(owner, command_id) DO NOTHING
-                        RETURNING id, title, due, priority, done, locked, version, created_at`;
+                        RETURNING ${sql.literal(COLUMNS)}`;
     }),
 });
 
 const byCommandQuery = SqlSchema.findOneOption({
   Request: ByCommand,
-  Result: TaskRow,
+  Result: TaskFromRow,
   execute: ({ owner, commandId }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      return yield* sql`SELECT id, title, due, priority, done, locked, version, created_at
-                        FROM tasks WHERE owner = ${owner} AND command_id = ${commandId}`;
+      return yield* sql`SELECT ${sql.literal(COLUMNS)} FROM tasks
+                        WHERE owner = ${owner} AND command_id = ${commandId}`;
     }),
 });
 
 const findQuery = SqlSchema.findOneOption({
   Request: ById,
-  Result: TaskRow,
+  Result: TaskFromRow,
   execute: ({ id, owner }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      return yield* sql`SELECT id, title, due, priority, done, locked, version, created_at
-                        FROM tasks WHERE id = ${id} AND owner = ${owner}`;
+      return yield* sql`SELECT ${sql.literal(COLUMNS)} FROM tasks WHERE id = ${id} AND owner = ${owner}`;
     }),
 });
 
 /** CAS: the row changes only if it is still the version the client saw and unlocked. */
 const toggleQuery = SqlSchema.findOneOption({
   Request: Versioned,
-  Result: TaskRow,
+  Result: TaskFromRow,
   execute: ({ id, owner, expectedVersion }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -166,21 +148,21 @@ const toggleQuery = SqlSchema.findOneOption({
                         SET done = 1 - done, version = version + 1
                         WHERE id = ${id} AND owner = ${owner}
                           AND version = ${expectedVersion} AND locked = 0
-                        RETURNING id, title, due, priority, done, locked, version, created_at`;
+                        RETURNING ${sql.literal(COLUMNS)}`;
     }),
 });
 
 /** Lock state is the target, not a flip, so a retried lock is still "locked". */
 const lockQuery = SqlSchema.findOneOption({
   Request: Schema.Struct({ ...Versioned.fields, locked: Schema.Number }),
-  Result: TaskRow,
+  Result: TaskFromRow,
   execute: ({ id, owner, expectedVersion, locked }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       return yield* sql`UPDATE tasks
                         SET locked = ${locked}, version = version + 1
                         WHERE id = ${id} AND owner = ${owner} AND version = ${expectedVersion}
-                        RETURNING id, title, due, priority, done, locked, version, created_at`;
+                        RETURNING ${sql.literal(COLUMNS)}`;
     }),
 });
 
@@ -197,51 +179,51 @@ const deleteQuery = SqlSchema.findOneOption({
     }),
 });
 
+/**
+ * Every operation reads its owner from `CurrentUser`, so owner scoping is in
+ * the type: an operation cannot run without a verified user in its context,
+ * and no caller passes an owner it could get wrong.
+ */
+const owner = Effect.gen(function* () {
+  return (yield* CurrentUser).id;
+});
+
 /** A failed SQL statement is a defect: there is no meaningful recovery in the board. */
-export const listTasks = (filter: TaskFilter, owner: string) =>
+export const listTasks = (filter: TaskFilter) =>
   Effect.gen(function* () {
-    const query = { owner, ...resolveQuery(filter) };
+    const query = { owner: yield* owner, ...resolveQuery(filter) };
     const rows = yield* pageQuery(query).pipe(Effect.orDie);
     // Non-empty pages carry a window count computed in the same statement.
     // An empty page still needs one count so the pager can clamp correctly.
-    const total =
-      rows[0]?.total ?? (yield* countQuery(query).pipe(Effect.orDie)).total;
+    const total = rows[0]?.total ?? (yield* countQuery(query).pipe(Effect.orDie)).total;
     return {
-      tasks: rows.map(toTask),
+      tasks: rows.map(({ total: _total, ...task }) => task),
       total,
       page: query.page,
       pageSize: query.pageSize,
     } satisfies TaskPage;
   });
 
-export const listAllTasks = (owner: string) =>
-  allQuery({ owner }).pipe(
-    Effect.orDie,
-    Effect.map((rows) => rows.map(toTask)),
-  );
+export const listAllTasks = Effect.flatMap(owner, (owner) =>
+  allQuery({ owner }).pipe(Effect.orDie),
+);
 
-export const createTask = (
-  input: CreateTaskInput,
-  commandId: string,
-  owner: string,
-) =>
+export const createTask = (input: CreateTaskInput, commandId: string) =>
   Effect.gen(function* () {
-    const task: typeof NewTask.Type = {
+    const user = yield* owner;
+    const inserted = yield* insertQuery({
       id: crypto.randomUUID(),
-      owner,
-      command_id: commandId,
+      owner: user,
+      commandId,
       title: input.title,
       due: input.due.toISOString(),
       priority: input.priority,
-      created_at: DateTime.formatIso(
-        DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
-      ),
-    };
-    const inserted = yield* insertQuery(task).pipe(Effect.orDie);
-    if (Option.isSome(inserted)) return toTask(inserted.value);
+      createdAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
+    }).pipe(Effect.orDie);
+    if (Option.isSome(inserted)) return inserted.value;
     // The command id already exists: a retry must return the original row.
-    const existing = yield* byCommandQuery({ owner, commandId }).pipe(Effect.orDie);
-    if (Option.isSome(existing)) return toTask(existing.value);
+    const existing = yield* byCommandQuery({ owner: user, commandId }).pipe(Effect.orDie);
+    if (Option.isSome(existing)) return existing.value;
     return yield* Effect.die("CreateTask: command conflict without a row");
   });
 
@@ -250,12 +232,13 @@ export const createTask = (
  * checked in the order of the write's own predicates: the row exists, then
  * (for guarded writes) it is unlocked, then it is at the expected version.
  */
-const currentRow = (id: string, owner: string) =>
-  Effect.flatMap(findQuery({ id, owner }).pipe(Effect.orDie), (row) =>
-    Option.isSome(row)
-      ? Effect.succeed(row.value)
-      : Effect.fail(new TaskNotFound({ id, message: "Task not found" })),
-  );
+const currentRow = (id: string) =>
+  Effect.gen(function* () {
+    const row = yield* findQuery({ id, owner: yield* owner }).pipe(Effect.orDie);
+    return Option.isSome(row)
+      ? row.value
+      : yield* new TaskNotFound({ id, message: "Task not found" });
+  });
 
 const conflict = (id: string) =>
   new TaskConflict({
@@ -264,44 +247,39 @@ const conflict = (id: string) =>
   });
 
 /** For writes guarded by `version` only. */
-const explainVersionMiss = (id: string, owner: string) =>
-  Effect.flatMap(currentRow(id, owner), () => Effect.fail(conflict(id)));
+const explainVersionMiss = (id: string) =>
+  Effect.flatMap(currentRow(id), () => Effect.fail(conflict(id)));
 
 /** For writes guarded by `version` and `locked = 0`. */
-const explainGuardedMiss = (id: string, owner: string) =>
-  Effect.flatMap(currentRow(id, owner), (row) =>
-    Effect.fail(
-      row.locked === 1 ? new TaskLocked({ id, message: "This task is locked" }) : conflict(id),
-    ),
+const explainGuardedMiss = (id: string) =>
+  Effect.flatMap(currentRow(id), (row) =>
+    Effect.fail(row.locked ? new TaskLocked({ id, message: "This task is locked" }) : conflict(id)),
   );
 
 const casWrite = <A, R, E, R2>(
   write: Effect.Effect<Option.Option<A>, never, R>,
   explain: Effect.Effect<never, E, R2>,
-) =>
-  Effect.flatMap(write, (row) =>
-    Option.isSome(row) ? Effect.succeed(row.value) : explain,
+) => Effect.flatMap(write, (row) => (Option.isSome(row) ? Effect.succeed(row.value) : explain));
+
+const versioned = (id: string, expectedVersion: number) =>
+  Effect.map(owner, (owner) => ({ id, owner, expectedVersion }));
+
+export const toggleTask = (id: string, expectedVersion: number) =>
+  casWrite(
+    Effect.flatMap(versioned(id, expectedVersion), (key) => toggleQuery(key).pipe(Effect.orDie)),
+    explainGuardedMiss(id),
   );
 
-export const toggleTask = (id: string, expectedVersion: number, owner: string) =>
+export const deleteTask = (id: string, expectedVersion: number) =>
   casWrite(
-    toggleQuery({ id, owner, expectedVersion }).pipe(Effect.orDie),
-    explainGuardedMiss(id, owner),
-  ).pipe(Effect.map(toTask));
+    Effect.flatMap(versioned(id, expectedVersion), (key) => deleteQuery(key).pipe(Effect.orDie)),
+    explainGuardedMiss(id),
+  );
 
-export const deleteTask = (id: string, expectedVersion: number, owner: string) =>
+export const setTaskLocked = (id: string, expectedVersion: number, locked: boolean) =>
   casWrite(
-    deleteQuery({ id, owner, expectedVersion }).pipe(Effect.orDie),
-    explainGuardedMiss(id, owner),
-  ).pipe(Effect.map((row) => ({ id: row.id })));
-
-export const setTaskLocked = (
-  id: string,
-  expectedVersion: number,
-  locked: boolean,
-  owner: string,
-) =>
-  casWrite(
-    lockQuery({ id, owner, expectedVersion, locked: locked ? 1 : 0 }).pipe(Effect.orDie),
-    explainVersionMiss(id, owner),
-  ).pipe(Effect.map(toTask));
+    Effect.flatMap(versioned(id, expectedVersion), (key) =>
+      lockQuery({ ...key, locked: locked ? 1 : 0 }).pipe(Effect.orDie),
+    ),
+    explainVersionMiss(id),
+  );

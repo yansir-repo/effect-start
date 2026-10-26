@@ -1,36 +1,15 @@
 {
-  "shape": [
-    "http-server",
-    "rpc",
-    "frontend",
-    "db:d1"
-  ],
+  "shape": ["http-server", "rpc", "frontend", "db:d1"],
   "executableEdges": [
     {
-      "path": "src/server/tasks-run.ts",
-      "owner": "SSR preload (TanStack Start server function)",
-      "reason": "TanStack Start's server function handler is a Promise API and must return Promise<TaskPage>; `runGetTasks` is the one place the SSR preload's D1 read crosses from Effect into that Promise. The owner is the request middleware's verified `context.user`. The browser reads through the Effect RPC contract instead.",
+      "path": "src/server/runtime.ts",
+      "owner": "Request runtime (Start middleware, server function, server routes)",
+      "reason": "Start's middleware, server function handlers and server routes are Promise APIs. runRequest is the one place an Effect program becomes a Promise; runForUser (requestLayer: D1 + the verified user) and authenticate (the Access check as an Exit) are built on it.",
       "execution": {
         "lifecycle": "exported-function",
-        "runners": [
-          "Effect.runPromise"
-        ],
+        "runners": ["Effect.runPromise"],
         "function": {
-          "export": "runGetTasks"
-        }
-      }
-    },
-    {
-      "path": "src/server/export-run.ts",
-      "owner": "CSV export server route",
-      "reason": "TanStack Start's server route handler is a Promise API; runExport is the one place the user's rows cross from Effect SQL into the CSV response.",
-      "execution": {
-        "lifecycle": "exported-function",
-        "runners": [
-          "Effect.runPromise"
-        ],
-        "function": {
-          "export": "runExport"
+          "export": "runRequest"
         }
       }
     }
@@ -40,33 +19,25 @@
       "path": "src/routes/api/rpc.ts",
       "owner": "Effect RPC web handler (Worker HTTP boundary)",
       "reason": "The route is the platform edge: Effect's HttpRouter produces a web Response per request (the RPC server fiber must not outlive its Worker request), and the route reads its body before disposing that runtime, then returns it unchanged.",
-      "rules": [
-        "EFF402"
-      ]
+      "rules": ["EFF402"]
     },
     {
       "path": "src/start.ts",
       "owner": "Start request middleware",
       "reason": "The Access gate returns a native 401 Response before the router or server function runs; this is the HTTP boundary, not application data handling.",
-      "rules": [
-        "EFF402"
-      ]
+      "rules": ["EFF402"]
     },
     {
       "path": "src/routes/api/export.ts",
       "owner": "CSV server route",
       "reason": "The route returns a downloadable text/csv Response for the middleware-verified user; the platform Response is the product here.",
-      "rules": [
-        "EFF402"
-      ]
+      "rules": ["EFF402"]
     },
     {
       "path": "src/routes/api/telemetry.ts",
       "owner": "Browser telemetry sink",
       "reason": "The telemetry route returns a native 204 Response after logging a capped JSON body; it is the HTTP boundary for Web Vitals and client errors.",
-      "rules": [
-        "EFF402"
-      ]
+      "rules": ["EFF402"]
     }
   ],
   "hostTooling": [
@@ -74,6 +45,11 @@
       "path": "scripts/**",
       "owner": "Operator tooling",
       "reason": "Host programs: the local D1 helper, the RPC smoke client and the Playwright E2E. They run on the operator's machine (including Effect.runPromise and sqlite3), never in the Worker."
+    },
+    {
+      "path": "vite.config.ts",
+      "owner": "Build tooling",
+      "reason": "The vite-plus config runs on the build host, never in the Worker; it reads process.env.VITEST only to leave the framework plugins out of unit tests."
     }
   ]
 }

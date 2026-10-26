@@ -24,19 +24,19 @@ The domain is deliberately tiny (a task list) so the boundaries are visible; rep
 
 ## Stack
 
-| Layer | Choice |
-| --- | --- |
-| Framework | `@tanstack/react-start` 1.169.4, React 19.3, Vite 8.3 |
-| Runtime | Cloudflare Workers (`@cloudflare/vite-plugin`, `cf` 1.0.0-beta) |
-| Contracts | Effect 4.0.5, Effect RPC (`effect/rpc`), Effect Schema |
-| Client cache | Effect Atom (`effect/reactivity`) + `@effect/atom-react` 4.0.5 |
-| Forms | React Hook Form 7.91 + `@hookform/resolvers` `effectTsResolver` |
-| UI | shadcn/ui (`radix-nova`, Radix primitives) in `src/components/ui/`, Tailwind v4 (`@tailwindcss/vite`), `lucide-react` icons |
-| Auth | Cloudflare Access at the edge + JWT verification (`jose`) in the Worker; `CurrentUser` service and `owner` column |
-| Data | D1 through `@effect/sql-d1` (`D1Client` → `SqlClient`) with `SqlSchema` typed rows; migrations in `migrations/` applied by `cf` |
-| URL state | TanStack Router `validateSearch` with `Schema.toStandardSchemaV1(TaskFilter)`, `loaderDeps`; server LIMIT/OFFSET + count |
-| Table | TanStack Table 8 (`useReactTable`, manual pagination) + TanStack Virtual; `/table` is `ssr: "data-only"`, rows carry the same actions as the list |
-| Gate | TypeScript 7 + `@effect/tsgo`, Vitest 5, `effect-scan` strict, Playwright (system Chrome) |
+| Layer        | Choice                                                                                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework    | `@tanstack/react-start` 1.169.4, React 19.3, Vite 8.3                                                                                             |
+| Runtime      | Cloudflare Workers (`@cloudflare/vite-plugin`, `cf` 1.0.0-beta)                                                                                   |
+| Contracts    | Effect 4.0.5, Effect RPC (`effect/rpc`), Effect Schema                                                                                            |
+| Client cache | Effect Atom (`effect/reactivity`) + `@effect/atom-react` 4.0.5                                                                                    |
+| Forms        | React Hook Form 7.91 + `@hookform/resolvers` `effectTsResolver`                                                                                   |
+| UI           | shadcn/ui (`radix-nova`, Radix primitives) in `src/components/ui/`, Tailwind v4 (`@tailwindcss/vite`), `lucide-react` icons                       |
+| Auth         | Cloudflare Access at the edge + JWT verification (`jose`) in the Worker; `CurrentUser` service and `owner` column                                 |
+| Data         | D1 through `@effect/sql-d1` (`D1Client` → `SqlClient`) with `SqlSchema` typed rows; migrations in `migrations/` applied by `cf`                   |
+| URL state    | TanStack Router `validateSearch` with `Schema.toStandardSchemaV1(TaskFilter)`, `loaderDeps`; server LIMIT/OFFSET + count                          |
+| Table        | TanStack Table 8 (`useReactTable`, manual pagination) + TanStack Virtual; `/table` is `ssr: "data-only"`, rows carry the same actions as the list |
+| Gate         | Vite+ (`vp`: Vitest 5, oxlint, oxfmt, tasks, git hooks), TypeScript 7 + `@effect/tsgo`, `effect-scan` strict, Playwright (system Chrome)          |
 
 ## How the pieces meet
 
@@ -48,50 +48,54 @@ browser ── /api/rpc (Effect RPC, JSON) ──► Worker route ── Effect 
 
 - **SSR preload is a server function, not the RPC route.** A Worker fetching its own URL is a self-subrequest. The route loader is `preloadTasks` (`createIsomorphicFn`): on the server it calls the `getTasks` server function, which runs the same Effect service in-process; in the browser it does nothing, because after hydration every read and write goes through the Effect RPC contract. One read path per side.
 - **The cache is one query atom.** `pageAtom` (in `src/web/api.ts`) is the answer to `filterAtom` (the URL filter): an `Api.runtime.atom` that calls `ListTasks`. Its first build spends `seedAtom` (the SSR page), so hydration makes **no** request; every later build — a new URL filter or a refresh — reads through RPC. Rows and `total` are one `TaskPage`, so they cannot disagree.
-- **Optimistic writes** are `Atom.optimisticFn` over `pageAtom.pipe(Atom.optimistic)`. A reducer from `src/shared/optimistic.ts` moves rows and `total` together; on success the optimistic layer refreshes `pageAtom` and shows the server's page when it lands (no manual reload); on failure it rolls back. Row writes are an `Atom.family` keyed by id, and each call gets its own fn atom, so writes on different rows never interrupt each other. Create inserts a provisional `tmp:` row only if it belongs on the current page (index `total` in the `created_at, id` order) and clears the form immediately; a failure restores both the row and the typed values.
+- **Optimistic writes** are `Atom.optimisticFn` over `pageAtom.pipe(Atom.optimistic)`. A reducer from `src/shared/optimistic.ts` moves rows and `total` together; on success the optimistic layer refreshes `pageAtom` and shows the server's page when it lands (no manual reload); on failure it rolls back. Row writes are an `Atom.family` keyed by id, and each call gets its own fn atom, so writes on different rows never interrupt each other. Reducers never predict `version`: a write carries the version of the row as the server last returned it, and a row whose shown value differs from that server row is unconfirmed (clicks are ignored until the refetch lands). Create inserts a provisional `tmp:` row only if it belongs on the current page (index `total` in the `created_at, id` order) and clears the form immediately; a failure restores both the row and the typed values.
 - **Writes are safe to retry and conflict-aware.** `CreateTask` carries a client `commandId`; a retry returns the original row instead of inserting twice. Toggle/delete carry `expectedVersion`; SQL updates use `WHERE version = ?`, and a stale tab gets a typed `TaskConflict` rather than overwriting the other tab. Every successful write increments `version`.
 - **Errors are a closed tagged union.** `TaskNotFound`, `TaskLocked`, `TaskConflict` are `Schema.TaggedError` classes in the RPC error channel; the client branches on `_tag` (a conflict or not-found refetches the page). A CAS write that matches no row is explained by the row's current state, in the order of that write's predicates (exists → unlocked, for guarded writes → version): toggle/delete can fail `TaskLocked`; `SetTaskLocked` is guarded by version only, so its error union is `TaskNotFound | TaskConflict`. An HTTP 401 is handled in the transport: it reloads the document for Access and the call never settles.
 - **Forms** use the RPC input schema (`CreateTaskInput`) directly: RHF holds `Encoded` values (`due` is a string); `effectTsResolver` hands `handleSubmit` the decoded `Type` (`due` is a `Date`), which the RPC client encodes again for the wire.
-- **Auth is a request property, resolved once.** `src/server/access.ts` verifies the Access JWT against the team JWKS + app AUD; `src/start.ts` does it once per request and passes `context.user` to the RPC route, the server function and the CSV route. Local `cf dev` uses `dev@local`. Every SQL statement is scoped by `owner`, and `owner` has no column default.
-- **Filters/pagination live in the URL.** `TaskFilter` is both the router search schema and the RPC payload; decoding trims `q` and `title`. One `whereFor` builds `WHERE owner … AND done … AND title LIKE … ESCAPE '\'` for the page and the fallback count; `matchesQuery` (`src/shared/query.ts`) is the same relation for the client (ASCII-only case fold, wildcards literal). Pages are `ORDER BY created_at, id`, a total order, so OFFSET pages partition it.
+- **Auth is a request property, resolved once.** `src/server/access.ts` verifies the Access JWT against the team JWKS + app AUD; `src/start.ts` does it once per request and passes `context.user` to the RPC route, the server function and the CSV route. Local `cf dev` uses `dev@local`. Every SQL statement is scoped by `owner`, which the service reads from `CurrentUser` in its Effect context (not a parameter); `owner` has no column default. `requestLayer(user)` in `src/server/runtime.ts` is the one definition of a request's environment, and `runRequest` the one executable edge.
+- **Filters/pagination live in the URL.** `TaskFilter` is both the router search schema and the RPC payload; decoding trims `q` and `title`. One `whereFor` builds `WHERE owner … AND done … AND title LIKE … ESCAPE '\'` for the page and the fallback count; `matchesQuery` (`src/shared/query.ts`) is the same relation for the client (ASCII-only case fold, wildcards literal), and `src/server/tasks.test.ts` proves the two equal by property-testing the real `listTasks` on SQLite. Pages are `ORDER BY created_at, id`, a total order, so OFFSET pages partition it.
 - **No output validator in Start.** The RPC success schema is the output contract; server functions are only the SSR preload.
 
 ## Run it
 
 ```bash
 pnpm install                      # postinstall patches TypeScript with @effect/tsgo
-pnpm db:migrate                   # local D1 in ./.cloudflare/state
-pnpm db:seed                      # two demo tasks, one locked (smoke uses it)
-pnpm dev                          # cf dev -> http://localhost:5173
+vp run db:migrate                   # local D1 in ./.cloudflare/state
+vp run db:seed                      # two demo tasks, one locked (smoke uses it)
+vp run dev                          # cf dev -> http://localhost:5173
 ```
 
 Then, in another shell:
 
 ```bash
-pnpm smoke                        # RPC CRUD + idempotent create + stale-version conflict
-pnpm e2e                          # real Chrome: 23 checks (SSR, hydration, lock, rollbacks, filters, table + actions, CSRF, theme, a11y, mobile, multi-tab)
-UPDATE_ARIA=1 pnpm e2e            # intentionally update docs/form.aria.yml
-# Deployed: BASE_URL=https://effect-start.yansir.workers.dev pnpm e2e
+vp run smoke                        # RPC CRUD + idempotent create + stale-version conflict
+vp run e2e                          # real Chrome: 23 checks (SSR, hydration, lock, rollbacks, filters, table + actions, CSRF, theme, a11y, mobile, multi-tab)
+UPDATE_ARIA=1 vp run e2e            # intentionally update docs/form.aria.yml
+# Deployed: BASE_URL=https://effect-start.yansir.workers.dev vp run e2e
 # (reads CF_ACCESS_CLIENT_ID/SECRET from the gitignored .dev.vars)
 ```
 
-`pnpm e2e` uses `playwright-core` with a local Chrome; set `CHROME_PATH` if it is not at the macOS/Linux default. It expects the dev server at `BASE_URL` (default `http://localhost:5173`).
+`vp run e2e` uses `playwright-core` with a local Chrome; set `CHROME_PATH` if it is not at the macOS/Linux default. It expects the dev server at `BASE_URL` (default `http://localhost:5173`).
 
 ## Verify everything
 
+The toolchain is **Vite+** (`vp`): dev server, build, Vitest, oxlint, oxfmt and the task runner. Tasks live in `vite.config.ts` (`run.tasks`), not in `package.json`.
+
 ```bash
-pnpm typecheck                    # cf workers types (generated Env) + tsc 7.0.2+effect-tsgo
-pnpm test                         # 17 unit tests (schema, reducers, CSV, filters, dates, 401)
-pnpm check:effect                 # effect-scan strict: 0 errors, 0 warnings
-pnpm check:contract               # RPC wire snapshot matches docs/rpc-contract.json
-pnpm check:boundaries             # server-only imports / Effect.run* allowed only at edges
-pnpm build                        # Vite/Cloudflare build
-cf deploy --dry-run               # validates the Worker + D1 binding, no upload
-pnpm verify:ci                    # CI gate: typecheck + tests + contract + boundaries + build
-pnpm verify                       # all of the above + effect-scan + deploy dry-run
+vp run check:types                # cf workers types (generated Env) + tsc 7.0.2+effect-tsgo
+vp run check:lint                 # oxlint, type-aware; warnings fail
+vp run check:fmt                  # oxfmt --check
+vp run test                       # unit tests, incl. the SQL ≡ client-filter property test on SQLite
+vp run check:contract             # RPC wire snapshot matches docs/rpc-contract.json
+vp run check:boundaries           # source policy: Effect.run*, createServerFn, no zod, no literal colors, cn() only
+vp run check:effect               # native effect-scan, strict: 0 errors, 0 warnings (local only)
+vp run ci                         # CI gate: every judgment above except check:effect, then the build
+vp run verify                     # ci + check:effect + cf deploy --dry-run
 ```
 
-The E2E asserts, in order:
+**Git hooks** (installed by `postinstall` through `vp config --hooks` into `.vite-hooks/`): `pre-commit` runs `vp staged` (format + lint the staged files, fixing what it can); `pre-push` is `vp run verify`: every CI judgment, the build (with its client-bundle boundary check), **the strict effect-scan** and the deploy dry-run, so a push cannot pass what CI fails, and the scanner CI cannot install still gates every push. `git push --no-verify` skips it; nothing remote catches that. Opt out per clone with `git config vp.hooks.disabled true`.
+
+The E2E never waits for a duration: an RPC gate holds each response until the script releases it, so optimistic states are asserted while a write is in flight and outcomes after it lands. It asserts, in order:
 
 1. **SSR** — a JavaScript-disabled browser receives the task titles in the HTML.
 2. **Hydration** — the JS page mounts with **0** `/api/rpc` requests.
@@ -117,18 +121,18 @@ The E2E asserts, in order:
 22. **Mobile** — a 390px viewport has no horizontal overflow.
 23. **Multi-tab** — a second tab reloads after the first tab's mutation.
 
-`pnpm smoke` additionally covers the write invariants: the same `commandId` returns the same row, a stale `expectedVersion` yields `TaskConflict`, a locked row (seeded `seed-locked`, and one it locks itself) yields `TaskLocked`, and unlock restores it.
+`vp run smoke` additionally covers the write invariants: the same `commandId` returns the same row, a stale `expectedVersion` yields `TaskConflict`, a locked row (seeded `seed-locked`, and one it locks itself) yields `TaskLocked`, and unlock restores it.
 
 ## Deploy
 
 **Push to `main` deploys.** This is Cloudflare Workers Builds (the Worker's Git integration, configured in Cloudflare, not in GitHub Actions) on the `effect-start` Worker, connected to `yansir-repo/effect-start`:
 
-| | Command |
-| --- | --- |
-| Build | `pnpm verify:ci` — typecheck, tests, contract, boundaries, then `vite build` (writes `.cloudflare/output`) |
-| Deploy | `pnpm run deploy:prod` — `cf d1 migrations apply <D1 id>` (remote), then `cf deploy --prebuilt` |
+|        | Command                                                                                                 |
+| ------ | ------------------------------------------------------------------------------------------------------- |
+| Build  | `pnpm exec vp run ci` — every judgment, then `vp build` (writes `.cloudflare/output`)                   |
+| Deploy | `pnpm exec vp run deploy:prod` — `cf d1 migrations apply <D1 id>` (remote), then `cf deploy --prebuilt` |
 
-A failing gate or migration stops the build before anything is deployed; migrations always land before the code that needs them. `--prebuilt` ships exactly the output the gate built. Node comes from `.node-version` (also used by the GitHub Actions job). The native `effect-scan` is not installable on the build machine, so `pnpm check:effect` stays a local pre-push gate (`pnpm verify`).
+A failing gate or migration stops the build before anything is deployed; migrations always land before the code that needs them. `--prebuilt` ships exactly the output the gate built. Node comes from `.node-version` (also used by the GitHub Actions job). The native `effect-scan` is not installable on the build machine, so `vp run check:effect` stays a local pre-push gate (`vp run verify`).
 
 Watch builds:
 
@@ -137,20 +141,20 @@ cf builds list --external-script-id 748526313e5342019721c1c6161d77a5
 cf builds logs get <build-uuid>
 ```
 
-A manual local deploy (`pnpm verify && pnpm run deploy:prod`) is still possible; Workers Builds deploys the pushed commit, a local deploy deploys your working tree.
+A manual local deploy (`vp run verify && vp run deploy:prod`) is still possible; Workers Builds deploys the pushed commit, a local deploy deploys your working tree.
 
 ## Contract snapshot
 
-`pnpm check:contract` derives the wire shapes from `TasksRpcs` (`Schema.toStandardJSONSchemaV1`) and compares them with committed `docs/rpc-contract.json` and `docs/rpc-contract.md`. A rename, a new field, or an error-union change fails the gate. After an intentional wire change:
+`vp run check:contract` derives the wire shapes from `TasksRpcs` (`Schema.toStandardJSONSchemaV1`) and compares them with committed `docs/rpc-contract.json` and `docs/rpc-contract.md`. A rename, a new field, or an error-union change fails the gate. After an intentional wire change:
 
 ```bash
-pnpm contract:update
+vp run contract:update
 ```
 
 Do not hand-edit the generated files. Two companion gates:
 
-- `pnpm build` fails if a server-only module (`src/server/*` other than the `tasks-fn.ts` stub, `cloudflare:*`, `@effect/sql*`, `jose`, `@tanstack/react-start/server`) is in the **client bundle's module graph** (`vite.config.ts`). It sees re-exports and dynamic imports, which a source grep cannot.
-- `pnpm check:boundaries` is source policy: `createServerFn` only in `tasks-fn.ts`, and every `Effect.run*` runner only in the two executable edges.
+- `vp run build` fails if a server-only module (`src/server/*` other than the `tasks-fn.ts` stub, `cloudflare:*`, `@effect/sql*`, `jose`, `@tanstack/react-start/server`) is in the **client bundle's module graph** (`vite.config.ts`). It sees re-exports and dynamic imports, which a source grep cannot.
+- `vp run check:boundaries` is source policy: `createServerFn` only in `tasks-fn.ts`, and every `Effect.run*` runner only in the two executable edges.
 
 `title` is "non-blank after trim", enforced at decode with `isPattern(/\S/)`. Effect 4.0.5 does not export `isPattern` to JSON Schema, so the snapshot shows only `maxLength` for it.
 
@@ -168,8 +172,8 @@ src/server/user.ts         CurrentUser service + User type
 src/server/d1.ts           the request-scoped D1Client layer (Effect SQL)
 src/server/tasks.ts        owner-scoped, filtered/paginated SqlSchema queries + CAS/idempotency
 src/server/handlers.ts     handlers = the service functions, user-scoped
-src/server/tasks-run.ts    the SSR preload's Effect.runPromise (executable edge)
-src/server/export-run.ts   the CSV route's Effect.runPromise (executable edge)
+src/server/runtime.ts      requestLayer (D1 + user) and runRequest, the one executable edge
+src/server/tasks.test.ts   SQL ≡ client filter, property-tested on node:sqlite with all migrations
 src/server/tasks-fn.ts     Start server function + preloadTasks (isomorphic loader)
 src/start.ts               request middleware: headers, log, Access gate -> context.user
 src/web/api.ts             AtomRpc client, filterAtom/seedAtom/pageAtom, optimistic writes
@@ -201,18 +205,18 @@ scripts/                   db-local, access-env, RPC smoke, Playwright E2E, effe
 
 ## Deploy
 
-This checkout is wired to the deployed D1 database `effect-start-db` (`8b8dca0b-4c6d-4b47-b4b7-be41ff5da3bb`, APAC), used by <https://effect-start.yansir.workers.dev>. The id lives in both `cloudflare.config.ts` (`worker.env.DB.id`) and `scripts/db-local.mjs` (`DB_ID`); keep them equal or local dev and `cf dev` point at different SQLite files.
+This checkout is wired to the deployed D1 database `effect-start-db` (`8b8dca0b-4c6d-4b47-b4b7-be41ff5da3bb`, APAC), used by <https://effect-start.yansir.workers.dev>. The id lives once, as `D1_DATABASE_ID` in `cloudflare.config.ts`; the binding, `scripts/db-local.mjs` and the `deploy:prod` task import it.
 
 For a fresh account:
 
 ```bash
 cf d1 create effect-start-db
-# put the returned id in cloudflare.config.ts and scripts/db-local.mjs
-cf d1 migrations apply <database-id>          # remote; then seed if you want the demo rows
-pnpm deploy:worker                            # builds, then deploys
+# put the returned id in D1_DATABASE_ID (cloudflare.config.ts)
+vp run verify                                 # gate + build
+vp run deploy:prod                            # remote migrations, then cf deploy --prebuilt
 ```
 
-`cf deploy` (or `pnpm deploy:worker`) uploads the Worker and its assets. `pnpm deploy` is **pnpm's built-in** and needs a target directory, so use `pnpm run deploy` or `pnpm deploy:worker`.
+`deploy:prod` uploads exactly what the last build wrote (`--prebuilt`), so run it after `vp run verify` (or `vp run ci`).
 
 ### Cloudflare Access
 
@@ -228,7 +232,7 @@ Local `cf dev` has no Access and uses `dev@local`. For a fresh account, create t
 ```bash
 CF_ACCESS_CLIENT_ID=...
 CF_ACCESS_CLIENT_SECRET=...
-BASE_URL=https://effect-start.yansir.workers.dev pnpm e2e
+BASE_URL=https://effect-start.yansir.workers.dev vp run e2e
 ```
 
 Demo rows are seeded per identity: `member@example.com` and the service token each have a normal + locked task. A new identity starts with an empty list.
@@ -239,14 +243,14 @@ For this boilerplate: **no**. `@effect/sql-d1` + `SqlSchema` already gives the u
 
 The trade-offs:
 
-| | Effect SQL (`@effect/sql-d1`) | Drizzle |
-| --- | --- | --- |
-| Schema source | Effect Schema (same as RPC/form) | Drizzle table definitions |
-| Type safety | `SqlSchema` encode/decode at the row boundary | inferred from the Drizzle schema |
-| Migrations | `cf d1 migrations apply` (D1-native SQL) | Drizzle Kit generates; still needs a D1 apply step |
-| Effect integration | native `SqlClient` / typed `SqlError` | wrap `db` calls manually; `@effect/sql-drizzle` is Effect v3 only as of this repo |
-| Complex joins/relations | SQL + row schemas; no query builder | ergonomic query builder/relations |
-| Weight | one adapter | ORM + kit + a second type layer |
+|                         | Effect SQL (`@effect/sql-d1`)                 | Drizzle                                                                           |
+| ----------------------- | --------------------------------------------- | --------------------------------------------------------------------------------- |
+| Schema source           | Effect Schema (same as RPC/form)              | Drizzle table definitions                                                         |
+| Type safety             | `SqlSchema` encode/decode at the row boundary | inferred from the Drizzle schema                                                  |
+| Migrations              | `cf d1 migrations apply` (D1-native SQL)      | Drizzle Kit generates; still needs a D1 apply step                                |
+| Effect integration      | native `SqlClient` / typed `SqlError`         | wrap `db` calls manually; `@effect/sql-drizzle` is Effect v3 only as of this repo |
+| Complex joins/relations | SQL + row schemas; no query builder           | ergonomic query builder/relations                                                 |
+| Weight                  | one adapter                                   | ORM + kit + a second type layer                                                   |
 
 Add Drizzle when the relational query builder or migration generation is worth **one** schema owner: either make Drizzle the schema source and validate at the boundary, or keep Effect Schema and use Drizzle only as a query builder. Do not maintain both schemas independently. For a small CRUD app, the raw-SQL + `SqlSchema` path is smaller and keeps Effect's error/DI model intact.
 
@@ -254,11 +258,11 @@ Add Drizzle when the relational query builder or migration generation is worth *
 
 The two D1 limitations are not equally important:
 
-| Limitation | Hand-written D1 fixes it? | What to do |
-| --- | --- | --- |
-| `@effect/sql-d1` cannot take a `D1DatabaseSession` (so no per-request read-replication bookmark) | **Yes**, but only by moving the whole request's DB access onto one `withSession(...)` client | Use Effect SQL by default. If session reads are a hard requirement, hand-write a session-scoped `Db` (reads *and* writes in the same session, or read-your-writes breaks) |
-| No interactive transactions / streaming / `updateValues` | **No** — D1 itself has none of these | Use a single statement with `RETURNING`, or `D1Client.batch` for atomic multi-statement writes. Both work with Effect SQL |
-| A pure `D1Database` (no session) reads from the primary | — | Fine for same-region/low-traffic apps; it is consistent, just not replica-served |
+| Limitation                                                                                       | Hand-written D1 fixes it?                                                                    | What to do                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@effect/sql-d1` cannot take a `D1DatabaseSession` (so no per-request read-replication bookmark) | **Yes**, but only by moving the whole request's DB access onto one `withSession(...)` client | Use Effect SQL by default. If session reads are a hard requirement, hand-write a session-scoped `Db` (reads _and_ writes in the same session, or read-your-writes breaks) |
+| No interactive transactions / streaming / `updateValues`                                         | **No** — D1 itself has none of these                                                         | Use a single statement with `RETURNING`, or `D1Client.batch` for atomic multi-statement writes. Both work with Effect SQL                                                 |
+| A pure `D1Database` (no session) reads from the primary                                          | —                                                                                            | Fine for same-region/low-traffic apps; it is consistent, just not replica-served                                                                                          |
 
 The important nuance: if a write goes through `D1Client` (the raw `D1Database`) and a read goes through a separate `withSession(...)` client, the session's bookmark does not include that write. Mixing clients is therefore only safe when you do not need read-your-writes. That is why a session-based setup is all-or-nothing per request, and why the board repo in this workspace hand-writes its `Db` for its cross-region reads.
 
@@ -266,7 +270,7 @@ For this boilerplate, all access goes through one `D1Client` per request: no ses
 
 ## Notes and known edges
 
-- **Generated Env**: `pnpm typecheck` runs `cf workers types` (the config is the source) and writes `.cloudflare/types/index.d.ts`; it is gitignored, so a fresh clone regenerates it on typecheck. Do not hand-write `Cloudflare.Env`.
+- **Generated Env**: `vp run check:types` runs `cf workers types` (the config is the source) and writes `.cloudflare/types/index.d.ts`; it is gitignored, so a fresh clone regenerates it on typecheck. Do not hand-write `Cloudflare.Env`.
 - **Access identity**: a person is keyed by email, a service token by `service:<client_id>` (its JWT has `common_name`, not `email`). The E2E token's rows are separate from `member@example.com`'s rows by design.
 - **Local auth is explicit**: `DEV_AUTH` is `"1"` only in the development config and `"0"` in production; `requireUser` also requires a local hostname. There is no production default bypass.
 - **Response hardening**: request middleware sets `Cache-Control: private, no-store`, `nosniff`, `Referrer-Policy`, `X-Frame-Options`, a framing CSP, and HSTS on HTTPS. Cross-site writes get a 403 (see CSP + CSRF).
@@ -290,4 +294,4 @@ For this boilerplate, all access goes through one `D1Client` per request: no ses
 - **Migration 0003**: `version` + `command_id` + the unique `(owner, command_id)` index. Existing rows default to `version = 1`; new creates always supply a command id.
 - **Migration 0004**: rebuilds `tasks` so `owner` has no default (0002 needed `DEFAULT 'dev@local'` for `ADD COLUMN NOT NULL`), drops the redundant `created_at` index and indexes `(owner, created_at, id)` for the page order.
 - **Effect style**: no `async`/`await`, `try`/`catch`, `Date.now` or `Promise.all` in `src/`; the scanner enforces it. Framework boundaries (the RPC route's native `Response`, the server function's `Effect.runPromise`) are declared with reasons in `.effect-skill.json`.
-- **Effect gate pin**: `scripts/effect/scanner.json` pins the native scanner build `6efefc824702-clean`; `pnpm check:effect` fails (does not skip) if the binary is missing or another build.
+- **Effect gate pin**: `scripts/effect/scanner.json` pins the native scanner build `6efefc824702-clean`; `vp run check:effect` fails (does not skip) if the binary is missing or another build.

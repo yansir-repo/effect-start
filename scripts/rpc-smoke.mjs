@@ -12,10 +12,7 @@ const protocol = RpcClient.layerProtocolHttp({
     Object.keys(access).length === 0
       ? client
       : HttpClient.mapRequest(client, HttpClientRequest.setHeaders(access)),
-}).pipe(
-  Layer.provide(FetchHttpClient.layer),
-  Layer.provide(RpcSerialization.layerJson),
-);
+}).pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(RpcSerialization.layerJson));
 
 const run = (f) =>
   Effect.runPromise(
@@ -26,7 +23,11 @@ const run = (f) =>
   );
 
 const initial = await run((client) => client.ListTasks({}));
-console.log("initial:", initial.total, initial.tasks.map((t) => t.id));
+console.log(
+  "initial:",
+  initial.total,
+  initial.tasks.map((t) => t.id),
+);
 
 const commandId = crypto.randomUUID();
 const createInput = {
@@ -34,15 +35,19 @@ const createInput = {
   due: new Date("2026-11-01T00:00:00.000Z"),
   priority: "low",
 };
-const created = await run((client) =>
-  client.CreateTask({ input: createInput, commandId }),
+const created = await run((client) => client.CreateTask({ input: createInput, commandId }));
+console.log(
+  "created:",
+  created.id,
+  created.title,
+  "due:",
+  created.due,
+  "version:",
+  created.version,
 );
-console.log("created:", created.id, created.title, "due:", created.due, "version:", created.version);
 
 // Same command id: idempotent retry returns the original row.
-const retried = await run((client) =>
-  client.CreateTask({ input: createInput, commandId }),
-);
+const retried = await run((client) => client.CreateTask({ input: createInput, commandId }));
 console.log("idempotent create:", retried.id === created.id, retried.version);
 if (retried.id !== created.id) process.exit(1);
 
@@ -62,9 +67,7 @@ const page = await run((client) => client.ListTasks({}));
 const lockedTask = page.tasks.find((task) => task.id === "seed-locked");
 if (lockedTask) {
   const locked = await run((client) =>
-    client
-      .ToggleTask({ id: lockedTask.id, expectedVersion: lockedTask.version })
-      .pipe(Effect.exit),
+    client.ToggleTask({ id: lockedTask.id, expectedVersion: lockedTask.version }).pipe(Effect.exit),
   );
   console.log("locked exit:", Exit.isFailure(locked));
   if (Exit.isFailure(locked)) console.log(JSON.stringify(locked.cause).slice(0, 300));
@@ -80,11 +83,16 @@ const refused = await run((client) =>
 const unlocked = await run((client) =>
   client.SetTaskLocked({ id: created.id, expectedVersion: locked.version, locked: false }),
 );
-console.log("lock:", locked.locked, "refused while locked:", Exit.isFailure(refused), "unlock:", !unlocked.locked);
+console.log(
+  "lock:",
+  locked.locked,
+  "refused while locked:",
+  Exit.isFailure(refused),
+  "unlock:",
+  !unlocked.locked,
+);
 if (!locked.locked || !Exit.isFailure(refused) || unlocked.locked) process.exit(1);
 
-await run((client) =>
-  client.DeleteTask({ id: created.id, expectedVersion: unlocked.version }),
-);
+await run((client) => client.DeleteTask({ id: created.id, expectedVersion: unlocked.version }));
 const after = await run((client) => client.ListTasks({}));
 console.log("after delete:", after.total);
