@@ -7,12 +7,9 @@ import type { User } from "../../server/user.ts";
  * The Effect RPC endpoint. The user comes from the Start request middleware
  * (`src/start.ts`), which already verified the Access JWT.
  *
- * The runtime is built per request on purpose: the RPC server is a forked
- * fiber, and a Worker must not resolve one request's I/O from another
- * request's context. Responses are small JSON documents, so the body is read
- * before the runtime is disposed (its stream is owned by that runtime).
- * Removal condition: a streaming RPC (`RpcSchema.Stream`) on this route needs
- * the body to outlive this function, i.e. a dispose tied to stream completion.
+ * The runtime is built and disposed per request, and the body is read before
+ * dispose (its stream is owned by that runtime). Why, and the removal
+ * condition: docs/adr/0001-per-request-rpc-runtime.md.
  */
 const handle = (request: Request, user: User): Promise<Response> => {
   const rpc = rpcWebHandler(requestLayer(user));

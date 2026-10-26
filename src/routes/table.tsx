@@ -10,7 +10,7 @@ const RouteError = lazyRouteComponent(() => import("../web/RouteStates.tsx"), "R
 /**
  * A selective-SSR page: the loader runs on the server (so the first data page
  * is in the stream), but the component is client-only — TanStack Table and the
- * virtualizer need a real viewport.
+ * virtualizer need a real viewport (docs/adr/0002-table-data-only-ssr.md).
  */
 export const Route = createFileRoute("/table")({
   ssr: "data-only",
