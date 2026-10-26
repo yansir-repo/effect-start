@@ -12,8 +12,17 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "styled-system/*": ["./styled-system/*"]
     }
   },
-  "include": ["src", "vite.config.ts", "cloudflare.config.ts", ".cloudflare/types/index.d.ts"]
+  "include": [
+    "src",
+    "theme",
+    "styled-system",
+    "vite.config.ts",
+    "panda.config.ts",
+    "cloudflare.config.ts",
+    ".cloudflare/types/index.d.ts"
+  ]
 }

@@ -14,7 +14,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { cn } from "@/lib/utils";
+import { Toggle } from "@/components/ui/toggle";
+import { css, cx } from "styled-system/css";
 import { sameTask, type Task } from "../shared/tasks.ts";
 import { deleteTask, setTaskLocked, toggleTask } from "./api.ts";
 
@@ -90,16 +91,27 @@ export function TaskCheckbox({
 }) {
   return (
     <Checkbox
-      className="size-5 rounded-full"
       checked={task.done}
       disabled={actions.frozen}
-      aria-label={`Toggle ${task.title}`}
+      label={`Toggle ${task.title}`}
       title={task.locked ? "Unlock to change" : undefined}
       data-testid={`toggle-${task.id}`}
       onCheckedChange={actions.toggle}
     />
   );
 }
+
+/**
+ * Hidden until the row (`data-row`) is hovered or the control is focused;
+ * always shown on touch, and while on (a locked row's lock).
+ */
+const revealed = css({
+  opacity: "hidden",
+  _rowHover: { opacity: "visible" },
+  _focusVisible: { opacity: "visible" },
+  _pointerCoarse: { opacity: "visible" },
+  _on: { opacity: "visible" },
+});
 
 /** Lock/unlock and a confirmed delete. `reveal` hides them until row hover. */
 export function TaskRowActions({
@@ -113,39 +125,38 @@ export function TaskRowActions({
   readonly reveal?: boolean;
   readonly onDeleted?: () => void;
 }) {
-  const hidden = reveal
-    ? "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-    : undefined;
   return (
-    <div className="flex items-center gap-0.5">
-      <Button
-        variant="ghost"
-        size="icon-sm"
+    <div className={css({ display: "flex", alignItems: "center", gap: "0.5" })}>
+      <Toggle
+        size="icon"
+        pressed={task.locked}
         aria-label={`${task.locked ? "Unlock" : "Lock"} ${task.title}`}
-        aria-pressed={task.locked}
         title={task.locked ? "Unlock" : "Lock"}
         data-testid={`lock-${task.id}`}
         disabled={actions.provisional}
-        className={cn(task.locked ? "bg-muted text-foreground" : ["text-muted-foreground", hidden])}
-        onClick={() => actions.setLocked(!task.locked)}
+        className={cx(reveal && revealed)}
+        onPressedChange={actions.setLocked}
       >
         {task.locked ? <LockIcon /> : <LockOpenIcon />}
-      </Button>
+      </Toggle>
       <AlertDialog>
         <AlertDialogTrigger asChild>
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="iconSm"
             aria-label={`Delete ${task.title}`}
             title={task.locked ? "Unlock to delete" : "Delete"}
             data-testid={`delete-${task.id}`}
             disabled={actions.frozen}
-            className={cn("text-muted-foreground hover:text-destructive", hidden)}
+            className={cx(
+              css({ color: "muted.foreground", _hover: { color: "destructive" } }),
+              reveal && revealed,
+            )}
           >
             <Trash2Icon />
           </Button>
         </AlertDialogTrigger>
-        <AlertDialogContent size="sm">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this task?</AlertDialogTitle>
             <AlertDialogDescription>“{task.title}” will be removed.</AlertDialogDescription>

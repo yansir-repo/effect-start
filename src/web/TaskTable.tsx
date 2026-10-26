@@ -8,7 +8,7 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { createContext, use, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
+import { css, cx } from "styled-system/css";
 import type { Task } from "../shared/tasks.ts";
 import { formatDue } from "./format.ts";
 import { PriorityLabel, TaskTitle } from "./TaskParts.tsx";
@@ -36,13 +36,15 @@ function ActionsCell({ task }: { readonly task: Task }) {
 const columns: ColumnDef<Task>[] = [
   {
     id: "done",
-    header: () => <span className="sr-only">Done</span>,
+    header: () => <span className={css({ srOnly: true })}>Done</span>,
     cell: ({ row }) => <DoneCell task={row.original} />,
   },
   {
     accessorKey: "title",
     header: "Task",
-    cell: ({ row }) => <TaskTitle task={row.original} className="block truncate" />,
+    cell: ({ row }) => (
+      <TaskTitle task={row.original} className={css({ display: "block", truncate: true })} />
+    ),
   },
   {
     accessorKey: "due",
@@ -66,13 +68,45 @@ const columns: ColumnDef<Task>[] = [
   },
   {
     id: "actions",
-    header: () => <span className="sr-only">Actions</span>,
+    header: () => <span className={css({ srOnly: true })}>Actions</span>,
     cell: ({ row }) => <ActionsCell task={row.original} />,
   },
 ];
 
-const GRID =
-  "grid grid-cols-[2rem_minmax(0,2.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_4.5rem] items-center gap-3 px-3 max-sm:grid-cols-[2rem_minmax(0,1fr)_minmax(0,0.9fr)_4.5rem] max-sm:[&>[data-col=due]]:hidden max-sm:[&>[data-col=status]]:hidden";
+/** Header and body rows share the column grid; narrow screens drop due and status. */
+const grid = css({
+  display: "grid",
+  gridTemplateColumns:
+    "2rem minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.8fr) 4.5rem",
+  alignItems: "center",
+  gap: "3",
+  px: "3",
+  smDown: {
+    gridTemplateColumns: "2rem minmax(0, 1fr) minmax(0, 0.9fr) 4.5rem",
+    "& > :is([data-col=due], [data-col=status])": { display: "none" },
+  },
+});
+
+const bodyRow = css({
+  position: "absolute",
+  top: "0",
+  left: "0",
+  height: "11",
+  width: "full",
+  borderBottomWidth: "thin",
+  fontSize: "sm",
+  _hover: { bg: "muted/40" },
+});
+
+const headerRow = css({
+  height: "10",
+  borderBottomWidth: "thin",
+  fontSize: "xs",
+  fontWeight: "semibold",
+  letterSpacing: "wide",
+  color: "muted.foreground",
+  textTransform: "uppercase",
+});
 
 function TableRow({
   row,
@@ -91,7 +125,8 @@ function TableRow({
   return (
     <RowActions value={actions}>
       <div
-        className={cn(GRID, "absolute top-0 left-0 h-11 w-full border-b text-sm hover:bg-muted/40")}
+        className={cx(grid, bodyRow)}
+        data-row
         role="row"
         aria-rowindex={index}
         data-testid={`table-task-${row.original.id}`}
@@ -154,14 +189,7 @@ export function TaskTable({
       aria-colcount={columns.length}
     >
       <div role="rowgroup">
-        <div
-          className={cn(
-            GRID,
-            "h-10 border-b text-xs font-semibold tracking-wide text-muted-foreground uppercase",
-          )}
-          role="row"
-          aria-rowindex={1}
-        >
+        <div className={cx(grid, headerRow)} role="row" aria-rowindex={1}>
           {table.getHeaderGroups()[0]?.headers.map((header) => (
             <div key={header.id} role="columnheader" data-col={header.column.id}>
               {header.isPlaceholder
@@ -172,13 +200,13 @@ export function TaskTable({
         </div>
       </div>
       <div
-        className="max-h-112 overflow-auto"
+        className={css({ maxHeight: "tableBody", overflow: "auto" })}
         ref={scrollRef}
         tabIndex={0}
         aria-label="Scrollable task table"
       >
         <div
-          className="relative"
+          className={css({ position: "relative" })}
           role="rowgroup"
           style={{ height: `${virtualizer.getTotalSize()}px` }}
         >
