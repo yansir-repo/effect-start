@@ -15,6 +15,9 @@ Read `README.md` first; this file is the rules for changing the code.
 - **Every query is owner-scoped.** `src/server/access.ts` verifies the Access JWT and returns a `User`; `src/start.ts` gates requests; `CurrentUser` is provided to RPC handlers. Never add a query that does not filter by `owner` (or explicitly documents why it is global).
 - **The URL is the filter state.** `TaskFilter` is both `validateSearch` and the RPC payload; `listTasks` does the `WHERE`/`COUNT`/`LIMIT`. Don't add a client-side filter that bypasses the server contract.
 - **Generated Env**: `pnpm typecheck` runs `cf workers types` from `cloudflare.config.ts`. Don't hand-write `Cloudflare.Env`.
+- **Local auth is explicit**: `DEV_AUTH` is `"1"` only in development; `requireUser` still checks the hostname. Never set it to `"1"` in production and don't add a hostname-only bypass.
+- **Response middleware** owns `Cache-Control: private, no-store`, `nosniff`, `Referrer-Policy`, `X-Frame-Options`, framing CSP and HTTPS HSTS. Don't remove them; add exceptions at the middleware, not in route handlers.
+- **CSV export** goes through `src/shared/csv.ts`; never build cells with bare string concatenation. Formula prefixes and CR/LF are part of the test contract.
 - **Client data** goes through Effect RPC at `/api/rpc`; don't `fetch` the route directly.
 - **Server-only imports** (`cloudflare:workers`, D1) must be inside a module imported from a server-function handler (dynamic import), never at the top of a module the client also imports. `tasks-fn.ts` deliberately imports `tasks-run.ts` inside the handler.
 - **Boundary gate**: `pnpm check:boundaries` enforces the allowlists for `cloudflare:workers`, `@tanstack/react-start/server`, `createServerFn`, and `Effect.run*`. Adding a new server-only module or edge means updating `scripts/check-boundaries.mjs` (and `.effect-skill.json` for an executable edge), not weakening the rule.
@@ -30,7 +33,8 @@ Read `README.md` first; this file is the rules for changing the code.
 - No `Effect.run*` except the declared executable edge.
 - `pnpm check:effect` runs the native `effect-scan` in strict mode; warnings fail. If a framework boundary needs an exception, add an `allowedAdapters` entry with an owner, a reason, and the exact rules — not a blanket ignore.
 - Before pushing: `pnpm verify`.
-- Deployed E2E/smoke need the Access service token in `.dev.vars`; local `cf dev` uses `dev@local` and needs neither.
+- Deployed E2E/smoke need the Access service token in `.dev.vars`; local `cf dev` uses `dev@local` (enabled by `DEV_AUTH=1` in the development config) and needs neither.
+- **401 handling**: an RPC 401 triggers `reloadForAuth()` (a document reload, so Access can redirect) rather than an inline "request failed". Keep the nested `RpcClientError.reason.response.status` detection in `src/web/errors.ts` working.
 
 ## Data
 

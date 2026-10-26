@@ -24,6 +24,11 @@ export function TaskFilters({
   const navigate = useNavigate();
 
   useEffect(() => {
+    // Back/forward can change the URL's q without this component unmounting.
+    setQ(filter.q ?? "");
+  }, [filter.q]);
+
+  useEffect(() => {
     const next = debounced.trim();
     if (next === (filter.q ?? "")) return;
     void navigate({
@@ -55,6 +60,7 @@ export function TaskFilters({
             to={to}
             search={statusLink(undefined)}
             data-testid="status-all"
+            aria-current={filter.status === undefined ? "page" : undefined}
             className={filter.status === undefined ? "active" : ""}
           >
             All
@@ -63,6 +69,7 @@ export function TaskFilters({
             to={to}
             search={statusLink("open")}
             data-testid="status-open"
+            aria-current={filter.status === "open" ? "page" : undefined}
             className={filter.status === "open" ? "active" : ""}
           >
             Open
@@ -71,6 +78,7 @@ export function TaskFilters({
             to={to}
             search={statusLink("done")}
             data-testid="status-done"
+            aria-current={filter.status === "done" ? "page" : undefined}
             className={filter.status === "done" ? "active" : ""}
           >
             Done
@@ -79,7 +87,7 @@ export function TaskFilters({
       </div>
 
       <div className="pager">
-        <span data-testid="page-info">
+        <span data-testid="page-info" aria-live="polite">
           Page {page} / {pages} · {total} task{total === 1 ? "" : "s"}
         </span>
         <div className="pager-buttons">

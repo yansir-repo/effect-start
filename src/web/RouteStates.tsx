@@ -6,7 +6,13 @@ export function RoutePending() {
   );
 }
 
-export function RouteError({ error }: { readonly error: unknown }) {
+export function RouteError({
+  error,
+  reset,
+}: {
+  readonly error: unknown;
+  readonly reset?: () => void;
+}) {
   const message = error instanceof Error ? error.message : String(error);
   return (
     <main className="page">
@@ -14,6 +20,11 @@ export function RouteError({ error }: { readonly error: unknown }) {
       <pre className="error" data-testid="route-error">
         {message}
       </pre>
+      {reset !== undefined && (
+        <button type="button" className="ghost" data-testid="route-retry" onClick={reset}>
+          Try again
+        </button>
+      )}
     </main>
   );
 }

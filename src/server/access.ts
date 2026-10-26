@@ -26,7 +26,7 @@ const jwksFor = (team: string) => {
 };
 
 export const requireUser = (request: Request): Promise<User> => {
-  if (isLocal(request)) return Promise.resolve(devUser);
+  if (isLocal(request) && env.DEV_AUTH === "1") return Promise.resolve(devUser);
   const token = request.headers.get("cf-access-jwt-assertion");
   if (token === null) {
     return denied("Missing Cloudflare Access JWT");

@@ -66,19 +66,34 @@ export function TaskTable({
   });
 
   return (
-    <div className="table" data-testid="task-table" role="table">
-      <div className="table-head" role="row">
-        {table.getHeaderGroups()[0]?.headers.map((header) => (
-          <div key={header.id} role="columnheader">
-            {header.isPlaceholder
-              ? null
-              : flexRender(header.column.columnDef.header, header.getContext())}
-          </div>
-        ))}
+    <div
+      className="table"
+      data-testid="task-table"
+      role="table"
+      aria-label="Tasks"
+      aria-rowcount={total + 1}
+      aria-colcount={columns.length}
+    >
+      <div role="rowgroup">
+        <div className="table-head" role="row" aria-rowindex={1}>
+          {table.getHeaderGroups()[0]?.headers.map((header) => (
+            <div key={header.id} role="columnheader">
+              {header.isPlaceholder
+                ? null
+                : flexRender(header.column.columnDef.header, header.getContext())}
+            </div>
+          ))}
+        </div>
       </div>
-      <div className="table-scroll" ref={scrollRef}>
+      <div
+        className="table-scroll"
+        ref={scrollRef}
+        tabIndex={0}
+        aria-label="Scrollable task table"
+      >
         <div
           className="table-body"
+          role="rowgroup"
           style={{ height: `${virtualizer.getTotalSize()}px` }}
         >
           {virtualizer.getVirtualItems().map((virtualRow) => {
@@ -89,6 +104,7 @@ export function TaskTable({
                 key={row.id}
                 className="table-row"
                 role="row"
+                aria-rowindex={(page - 1) * pageSize + virtualRow.index + 2}
                 data-testid={`table-task-${row.original.id}`}
                 style={{ transform: `translateY(${virtualRow.start}px)` }}
               >

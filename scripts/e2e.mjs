@@ -240,7 +240,14 @@ assert.match(await page.locator('[data-testid="page-info"]').innerText(), /Page 
 assert.equal(await page.locator('[data-testid="task-title"]').count(), 1);
 console.log("PASS pagination: page 2 with pageSize=1");
 
-// 11. TanStack Table + Virtual on the selective-SSR route.
+// 11. An out-of-range page is clamped back to the last page.
+await page.goto(`${base}/?pageSize=1&page=99`, { waitUntil: "networkidle" });
+await page.waitForTimeout(800);
+assert.equal(new URL(page.url()).searchParams.get("page"), "2");
+assert.match(await page.locator('[data-testid="page-info"]').innerText(), /Page 2/);
+console.log("PASS pagination clamp: page=99 -> last page 2");
+
+// 12. TanStack Table + Virtual on the selective-SSR route.
 const tablePage = await context.newPage();
 await tablePage.goto(`${base}/table?pageSize=50`, { waitUntil: "networkidle" });
 await tablePage.locator('[data-testid="task-table"]').waitFor({ timeout: 10_000 });
@@ -265,7 +272,7 @@ assert.ok(
 await noJsTable.close();
 console.log("PASS selective SSR: /table is data-only");
 
-// 12. The non-RPC server route.
+// 13. The non-RPC server route.
 const exported = await fetch(`${base}/api/export`, { headers: access });
 assert.equal(exported.status, 200);
 const csv = await exported.text();

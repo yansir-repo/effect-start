@@ -75,7 +75,7 @@ pnpm e2e                          # real Chrome: SSR, hydration, filters, table,
 
 ```bash
 pnpm typecheck                    # cf workers types (generated Env) + tsc 7.0.2+effect-tsgo
-pnpm test                         # 9 unit tests (schema, reducers, RHF resolver)
+pnpm test                         # 16 unit tests (schema, reducers, CSV, filters, 401)
 pnpm check:effect                 # effect-scan strict: 0 errors, 0 warnings
 pnpm check:contract               # RPC wire snapshot matches docs/rpc-contract.json
 pnpm check:boundaries             # server-only imports / Effect.run* allowed only at edges
@@ -96,9 +96,10 @@ The E2E asserts, in order:
 8. **Delete rollback** — deleting a locked row removes it immediately, then the server refuses and the row returns.
 9. **Search** — Pacer debounces the text box, the URL carries `q`, and the server filter narrows the page.
 10. **Pagination** — `?pageSize=1&page=2` renders the second page from D1.
-11. **Table** — `/table` renders TanStack Table + Virtual rows.
-12. **Selective SSR** — no-JS `/table` does **not** contain the table; the component is client-only, the data is server-loaded.
-13. **Server route** — `/api/export` returns the authenticated user's CSV.
+11. **Pagination clamp** — `?page=99` lands on the last page instead of an empty page.
+12. **Table** — `/table` renders TanStack Table + Virtual rows.
+13. **Selective SSR** — no-JS `/table` does **not** contain the table; the component is client-only, the data is server-loaded.
+14. **Server route** — `/api/export` returns the authenticated user's CSV.
 
 `pnpm smoke` additionally covers the write invariants: the same `commandId` returns the same row, a stale `expectedVersion` yields `TaskConflict`, and `seed-locked` yields `TaskLocked`.
 
@@ -117,6 +118,8 @@ Do not hand-edit the generated files. `pnpm check:boundaries` is the companion g
 ```
 src/shared/tasks.ts        Effect Schemas: Task, CreateTaskCommand, TaskFilter, TaskPage, tagged errors
 src/shared/optimistic.ts   pure reducers (tested)
+src/shared/filter.ts       client-side filter predicate for provisional rows
+src/shared/csv.ts          CSV cell escaping + formula neutralization (tested)
 src/server/access.ts       Access JWT -> User (local dev -> dev@local)
 src/server/user.ts         CurrentUser service + User type
 src/server/d1.ts           the request-scoped D1Client layer (Effect SQL)
@@ -211,6 +214,9 @@ For this boilerplate, all access goes through one `D1Client` per request: no ses
 
 - **Generated Env**: `pnpm typecheck` runs `cf workers types` (the config is the source) and writes `.cloudflare/types/index.d.ts`; it is gitignored, so a fresh clone regenerates it on typecheck. Do not hand-write `Cloudflare.Env`.
 - **Access identity**: a person is keyed by email, a service token by `service:<client_id>` (its JWT has `common_name`, not `email`). The E2E token's rows are separate from `member@example.com`'s rows by design.
+- **Local auth is explicit**: `DEV_AUTH` is `"1"` only in the development config and `"0"` in production; `requireUser` also requires a local hostname. There is no production default bypass.
+- **Response hardening**: request middleware sets `Cache-Control: private, no-store`, `nosniff`, `Referrer-Policy`, `X-Frame-Options`, a framing CSP, and HSTS on HTTPS. RPC POSTs with a cross-origin `Origin` get a 403.
+- **CSV export** neutralizes cells starting with `= + - @`, tab or CR and quotes CR/LF, so spreadsheet formula injection cannot ride a task title.
 - **`cf` beta engine warning**: `cf@1.0.0-beta.21` declares Node `^24.22`; this machine runs 24.14 and the CLI works. Pin/upgrade `cf` when you move Node.
 - **Local seed** writes the miniflare SQLite file directly because local D1 has no query endpoint (`sqlite3` required). Remote seeding is your migration/ops concern.
 - **Manual cache**: `tasksState` does not revalidate on mount; call `loadTasks(filter)` after a mutation or from your own stale policy. This is deliberate: it makes hydration deterministic and one request path visible. Optimistic create rows use a `tmp:` id and are disabled for further actions until the reload replaces them. The cache holds the current URL page; changing filters replaces it rather than keeping one cache per filter.

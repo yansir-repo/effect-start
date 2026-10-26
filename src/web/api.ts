@@ -44,13 +44,19 @@ export const tasksState = Atom.serializable(
 /** The current page's total, kept beside the cache (the header/pager reads it). */
 export const totalState = Atom.make(0);
 
+/** Only the newest load is allowed to write the cache (stale responses lose). */
+let loadGeneration = 0;
+
 /** Fetch one filtered page through Effect RPC and write it into the cache. */
 export const loadTasks = Api.runtime.fn((filter: TaskFilter, get) =>
   Effect.gen(function* () {
+    const generation = ++loadGeneration;
     const client = yield* Api;
     const page = yield* client("ListTasks", filter);
-    get.set(tasksState, AsyncResult.success(page.tasks));
-    get.set(totalState, page.total);
+    if (generation === loadGeneration) {
+      get.set(tasksState, AsyncResult.success(page.tasks));
+      get.set(totalState, page.total);
+    }
     return page;
   }),
 );

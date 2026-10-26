@@ -8,7 +8,9 @@ import { bindings, defineConfig } from "cf/config";
  * the database once (`cf d1 create effect-start-db`) and put its id here (and in
  * `wrangler`-style tooling) before deploying for real.
  */
-export default defineConfig(() => ({
+export default defineConfig(({ mode }) => {
+  const production = mode === "production";
+  return {
   worker: {
     name: "effect-start",
     compatibilityDate: "2026-10-01",
@@ -26,6 +28,10 @@ export default defineConfig(() => ({
       ACCESS_AUD: bindings.text(
         "b2cdc81ee3dcbf7abd783b19b4c2f4e91d7b8072976898c06e9ecb210ccaa47d",
       ),
+      // Explicit local-only bypass. Production is "0"; `cf dev` is "1".
+      // Never turn this into a deploy-time secret or a production default.
+      DEV_AUTH: bindings.text(production ? "0" : "1"),
     },
   },
-}));
+  };
+});

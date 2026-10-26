@@ -7,8 +7,9 @@ import {
 import { effectTsResolver } from "@hookform/resolvers/effect-ts";
 import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
+import { useNavigate } from "@tanstack/react-router";
 import {
   CreateTaskInput,
   type Priority,
@@ -25,7 +26,13 @@ import {
   toggleTask,
   totalState,
 } from "./api.ts";
-import { errorText } from "./errors.ts";
+import {
+  errorTag,
+  errorText,
+  isUnauthorized,
+  reloadForAuth,
+} from "./errors.ts";
+import { matchesTaskFilter } from "../shared/filter.ts";
 import { TaskFilters } from "./TaskFilters.tsx";
 import { TaskTable } from "./TaskTable.tsx";
 import { formatDue, priorityLabel } from "./format.ts";
@@ -59,7 +66,16 @@ export function TaskBoard({
   const total = useAtomValue(totalState);
   const load = useAtomSet(loadTasks, { mode: "promiseExit" });
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
+  const navigate = useNavigate();
   const tasks = AsyncResult.isSuccess(result) ? result.value : [];
+  // A provisional row is only shown if it belongs on the current filtered page;
+  // otherwise a create under `status=done` would flash and then disappear.
+  const visibleTasks = tasks.filter(
+    (task) => !task.id.startsWith("tmp:") || matchesTaskFilter(task, filter),
+  );
 
   // A new URL/filter gives a new loader page; replace the cache with it.
   useEffect(() => {
@@ -67,11 +83,37 @@ export function TaskBoard({
     registry.set(totalState, initialPage.total);
   }, [registry, initialPage]);
 
-  const reload = (): Promise<void> =>
-    load(filter).then((exit) => {
-      if (Exit.isFailure(exit)) setError(errorText(exit.cause));
-      else setError(null);
+  const page = filter.page ?? 1;
+  const pageSize = filter.pageSize ?? 20;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+
+  // Deleting the last row of the last page leaves `?page=2` with total 1.
+  useEffect(() => {
+    if (page > pages) {
+      void navigate({
+        to,
+        search: { ...filter, page: pages },
+        replace: true,
+      });
+    }
+  }, [filter, navigate, page, pages, to]);
+
+  const reload = (): Promise<void> => {
+    setNotice(null);
+    setRefreshing(true);
+    return load(filter).then((exit) => {
+      setRefreshing(false);
+      if (Exit.isFailure(exit)) {
+        if (isUnauthorized(exit.cause)) {
+          reloadForAuth();
+          return;
+        }
+        setError(errorText(exit.cause));
+      } else {
+        setError(null);
+      }
     });
+  };
 
   return (
     <main className="page">
@@ -85,7 +127,18 @@ export function TaskBoard({
 
       <TaskFilters filter={filter} total={total} to={to} />
 
-      <CreateTaskForm onError={setError} onReload={reload} />
+      <CreateTaskForm
+        filter={filter}
+        onError={setError}
+        onNotice={setNotice}
+        onReload={reload}
+      />
+
+      {notice !== null && (
+        <p className="notice" data-testid="notice" role="status">
+          {notice}
+        </p>
+      )}
 
       {error !== null && (
         <p className="error" data-testid="error" role="alert">
@@ -96,41 +149,62 @@ export function TaskBoard({
       <section className="card">
         <div className="row between">
           <h2>
-            Your tasks <span className="count" data-testid="task-count">{total}</span>
+            Your tasks{" "}
+            <span className="count" data-testid="task-count" aria-live="polite">
+              {total}
+            </span>
           </h2>
           <button
             type="button"
             className="ghost"
             data-testid="refresh"
+            disabled={refreshing}
+            aria-busy={refreshing}
             onClick={() => void reload()}
           >
-            Refresh
+            {refreshing ? "Refreshing…" : "Refresh"}
           </button>
         </div>
 
         {AsyncResult.isInitial(result) && (
-          <p data-testid="loading">Loading…</p>
+          <p data-testid="loading" aria-live="polite">
+            Loading…
+          </p>
         )}
         {AsyncResult.isFailure(result) && (
-          <p className="error" data-testid="load-error">
+          <p className="error" data-testid="load-error" role="alert">
             {errorText(result.cause, "Could not load tasks.")}
           </p>
         )}
         {AsyncResult.isSuccess(result) && tasks.length === 0 && (
-          <p data-testid="empty">No tasks yet. Add one above.</p>
+          <p data-testid="empty" role="status">
+            No tasks yet. Add one above.
+          </p>
         )}
 
         {view === "table" ? (
           <TaskTable
-            tasks={tasks}
+            tasks={visibleTasks}
             total={total}
-            page={filter.page ?? 1}
-            pageSize={filter.pageSize ?? 20}
+            page={page}
+            pageSize={pageSize}
           />
         ) : (
-          <ul className="tasks" data-testid="tasks">
-            {tasks.map((task) => (
-              <TaskRow key={task.id} task={task} onError={setError} onReload={reload} />
+          <ul
+            className="tasks"
+            data-testid="tasks"
+            ref={listRef}
+            tabIndex={-1}
+            aria-label="Tasks"
+          >
+            {visibleTasks.map((task) => (
+              <TaskRow
+                key={task.id}
+                task={task}
+                onDeleted={() => listRef.current?.focus()}
+                onError={setError}
+                onReload={reload}
+              />
             ))}
           </ul>
         )}
@@ -143,10 +217,12 @@ function TaskRow({
   task,
   onError,
   onReload,
+  onDeleted,
 }: {
   readonly task: Task;
   readonly onError: (message: string | null) => void;
   readonly onReload: () => Promise<void>;
+  readonly onDeleted: () => void;
 }) {
   const toggle = useAtomSet(toggleTask, { mode: "promiseExit" });
   const remove = useAtomSet(deleteTaskOptimistic, { mode: "promiseExit" });
@@ -158,7 +234,15 @@ function TaskRow({
       payload: { id: task.id, expectedVersion: task.version },
     }).then((exit) => {
       if (Exit.isFailure(exit)) {
+        if (isUnauthorized(exit.cause)) {
+          reloadForAuth();
+          return;
+        }
         onError(errorText(exit.cause));
+        const tag = errorTag(exit.cause);
+        if (tag === "TaskConflict" || tag === "TaskNotFound") {
+          return onReload().then(() => onError(errorText(exit.cause)));
+        }
         return;
       }
       return onReload();
@@ -171,10 +255,21 @@ function TaskRow({
       payload: { id: task.id, expectedVersion: task.version },
     }).then((exit) => {
       if (Exit.isFailure(exit)) {
+        if (isUnauthorized(exit.cause)) {
+          reloadForAuth();
+          return;
+        }
         onError(errorText(exit.cause));
+        const tag = errorTag(exit.cause);
+        if (tag === "TaskConflict" || tag === "TaskNotFound") {
+          return onReload().then(() => {
+            onDeleted();
+            onError(errorText(exit.cause));
+          });
+        }
         return;
       }
-      return onReload();
+      return onReload().then(() => onDeleted());
     });
   };
 
@@ -216,13 +311,18 @@ function TaskRow({
 }
 
 function CreateTaskForm({
+  filter,
   onError,
+  onNotice,
   onReload,
 }: {
+  readonly filter: TaskFilter;
   readonly onError: (message: string | null) => void;
+  readonly onNotice: (message: string | null) => void;
   readonly onReload: () => Promise<void>;
 }) {
   const create = useAtomSet(createTaskOptimistic, { mode: "promiseExit" });
+  const inFlight = useRef(false);
   const form = useForm<FormValues, unknown, SubmitValues>({
     resolver: effectTsResolver(CreateTaskInput, undefined, { mode: "async" }),
     defaultValues: DEFAULTS,
@@ -230,27 +330,47 @@ function CreateTaskForm({
   });
 
   const onSubmit = form.handleSubmit((values) => {
+    // A ref is synchronous; `isSubmitting` alone can lose a fast double click.
+    if (inFlight.current) return;
+    inFlight.current = true;
     // Clear the form with the optimistic row, not after the reload.
     const previous = form.getValues();
     onError(null);
+    onNotice(null);
     form.reset(DEFAULTS);
     return create({
       payload: { input: values, commandId: crypto.randomUUID() },
-    }).then((exit) => {
-      if (Exit.isFailure(exit)) {
-        onError(errorText(exit.cause));
-        // The optimistic row is rolled back; give the typed values back.
-        form.reset(previous);
-        return;
-      }
-      return onReload();
-    });
+    })
+      .then((exit) => {
+        if (Exit.isFailure(exit)) {
+          if (isUnauthorized(exit.cause)) {
+            reloadForAuth();
+            return;
+          }
+          onError(errorText(exit.cause));
+          // The optimistic row is rolled back; give the typed values back.
+          form.reset(previous);
+          return;
+        }
+        return onReload().then(() => {
+          if (!matchesTaskFilter(exit.value, filter)) {
+            onNotice("Task created, but it is hidden by the current filter.");
+          }
+        });
+      })
+      .finally(() => {
+        inFlight.current = false;
+      });
   });
 
   const errors = form.formState.errors;
 
   return (
-    <form className="card form" onSubmit={(event) => void onSubmit(event)}>
+    <form
+      className="card form"
+      aria-busy={form.formState.isSubmitting}
+      onSubmit={(event) => void onSubmit(event)}
+    >
       <h2>New task</h2>
       <div className="grid">
         <label className="field">
@@ -260,9 +380,11 @@ function CreateTaskForm({
             data-testid="title"
             placeholder="Ship the boilerplate"
             autoComplete="off"
+            aria-invalid={errors.title ? true : undefined}
+            aria-describedby={errors.title ? "title-error" : undefined}
           />
           {errors.title?.message !== undefined && (
-            <small className="error" data-testid="title-error">
+            <small className="error" id="title-error" data-testid="title-error" role="alert">
               {errors.title.message}
             </small>
           )}
@@ -270,9 +392,15 @@ function CreateTaskForm({
 
         <label className="field">
           <span>Due</span>
-          <input {...form.register("due")} data-testid="due" type="date" />
+          <input
+            {...form.register("due")}
+            data-testid="due"
+            type="date"
+            aria-invalid={errors.due ? true : undefined}
+            aria-describedby={errors.due ? "due-error" : undefined}
+          />
           {errors.due?.message !== undefined && (
-            <small className="error" data-testid="due-error">
+            <small className="error" id="due-error" data-testid="due-error" role="alert">
               {errors.due.message}
             </small>
           )}
@@ -280,7 +408,12 @@ function CreateTaskForm({
 
         <label className="field">
           <span>Priority</span>
-          <select {...form.register("priority")} data-testid="priority">
+          <select
+            {...form.register("priority")}
+            data-testid="priority"
+            aria-invalid={errors.priority ? true : undefined}
+            aria-describedby={errors.priority ? "priority-error" : undefined}
+          >
             {(Object.keys(priorityLabel) as ReadonlyArray<Priority>).map((key) => (
               <option key={key} value={key}>
                 {priorityLabel[key]}
@@ -288,7 +421,12 @@ function CreateTaskForm({
             ))}
           </select>
           {errors.priority?.message !== undefined && (
-            <small className="error" data-testid="priority-error">
+            <small
+              className="error"
+              id="priority-error"
+              data-testid="priority-error"
+              role="alert"
+            >
               {errors.priority.message}
             </small>
           )}
