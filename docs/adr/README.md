@@ -10,6 +10,8 @@ Every ADR has: **Status**, **Trigger** (the failure that forced the decision), *
 | [0002 `/table` is data-only SSR](0002-table-data-only-ssr.md) | Loader on the server, virtualized table on the client |
 | [0003 Provenance CSRF](0003-provenance-csrf.md) | `Sec-Fetch-Site` / `Origin` / `Referer`, not a cookie token |
 | [0004 Window-count pagination](0004-window-count-pagination.md) | Rows and total come from one statement |
+| [0005 Panda CSS + Ark UI](0005-panda-css-ark-ui.md) | Only tokens compile; part names come from Ark's anatomy |
+| [0006 Effect spans as log lines](0006-effect-spans-as-log-lines.md) | One telemetry list; Effect spans are logged, not bridged to platform spans |
 
 ## Generated (do not edit)
 

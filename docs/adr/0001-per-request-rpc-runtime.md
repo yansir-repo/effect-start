@@ -2,7 +2,7 @@
 
 Status: accepted (since `566d6da`)
 Trigger: one request's RPC I/O must never run in another request's Worker context.
-Rule: [AGENTS.md › Boundaries › One executable edge](../../AGENTS.md) · code: `src/routes/api/rpc.ts`, `src/server/runtime.ts`
+Rule: [AGENTS.md › Boundaries › One executable edge](../../AGENTS.md) · code: `src/routes/api/rpc.ts`, `src/server/rpc-server.ts`, `src/server/runtime.ts`
 
 ## Context
 
@@ -10,7 +10,7 @@ Rule: [AGENTS.md › Boundaries › One executable edge](../../AGENTS.md) · cod
 
 ## Decision
 
-`src/routes/api/rpc.ts` builds `HttpRouter.toWebHandler(RpcServer.layerHttp(…))` with `requestLayer(user)` on every POST and disposes it when the response is done. The response body is read into memory **before** dispose, because the body stream belongs to the runtime being disposed. RPC responses are small JSON documents, so buffering costs nothing measurable.
+`src/routes/api/rpc.ts` builds `rpcWebHandler(requestLayer(user))` (`src/server/rpc-server.ts`: `HttpRouter.toWebHandler(RpcServer.layerHttp(…))`) on every POST and disposes it when the response is done. The response body is read into memory **before** dispose, because the body stream belongs to the runtime being disposed. RPC responses are small JSON documents, so buffering costs nothing measurable.
 
 ## Alternatives rejected
 

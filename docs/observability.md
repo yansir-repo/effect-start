@@ -53,9 +53,7 @@ None of these is a substitute for another: do not search a `commandId` as a `tas
 
 ## Two span trees
 
-The Effect spans are logged by a `Tracer` provided in `requestLayer` (`src/server/runtime.ts` → `src/server/environment.ts`), so the RPC server, the services and SQL all end in one place. They are not Cloudflare's spans: `tracing.enterSpan` from `cloudflare:workers` is callback-scoped, while an Effect span lives with its fiber (interruption, retries, a span that outlives a callback), and the platform does not expose the active span context or accept a manual parent. So the platform's automatic spans (invocation, `fetch`, D1) are a separate tree.
-
-Removal condition: when Cloudflare exposes the current span context (or a parent for `enterSpan`), parent the root Effect span on the platform span and export spans there instead of to logs.
+The Effect spans are logged by a `Tracer` provided in `requestLayer` (`src/server/runtime.ts` → `src/server/environment.ts`), so the RPC server, the services and SQL all end in one place. The platform's automatic spans (invocation, `fetch`, D1) are a separate tree. Why they are not bridged, and when that changes: [ADR 0006](adr/0006-effect-spans-as-log-lines.md).
 
 ## Querying
 
