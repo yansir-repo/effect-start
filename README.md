@@ -68,13 +68,13 @@ vp run dev                          # cf dev -> http://localhost:5173
 Then, in another shell:
 
 ```bash
-vp run e2e                          # real Chrome: 24 checks (SSR, hydration, lock, rollbacks, filters, table + actions, CSRF, theme, a11y, mobile, multi-tab)
+vp run e2e                          # Playwright Test, real Chrome: SSR, hydration, lock, rollbacks, filters, search history, table + actions, CSRF, theme, a11y, mobile, multi-tab
 UPDATE_ARIA=1 vp run e2e            # intentionally update docs/form.aria.yml
 # Deployed: BASE_URL=https://effect-start.yansir.workers.dev vp run e2e
 # (reads CF_ACCESS_CLIENT_ID/SECRET from the gitignored .dev.vars)
 ```
 
-`vp run e2e` uses `playwright-core` with a local Chrome; set `CHROME_PATH` if it is not at the macOS/Linux default. It expects the dev server at `BASE_URL` (default `http://localhost:5173`).
+`vp run e2e` runs Playwright Test (`scripts/e2e/`) on the system Chrome (`channel: "chrome"`); set `CHROME_PATH` to use another Chrome/Chromium binary. It expects the dev server at `BASE_URL` (default `http://localhost:5173`). A failure is retried once with a trace: `pnpm exec playwright show-trace test-results/e2e/<test>-retry1/trace.zip`, or open `playwright-report/`.
 
 ## Verify everything
 
@@ -114,7 +114,7 @@ The E2E never waits for a duration: an RPC gate holds each response until the sc
 16. **Table actions** — a table row's toggle persists, delete is offered, a locked row is frozen.
 17. **Selective SSR** — no-JS `/table` does **not** contain the table; the component is client-only, the data is server-loaded.
 18. **Server route** — `/api/export` returns the authenticated user's CSV.
-19. **Telemetry** — `/api/telemetry` accepts a capped beacon and returns 204.
+19. **Telemetry** — `/api/telemetry` answers 204 to one well-formed `TelemetryEvent` and 400 to anything else (not JSON, an unknown tag, an extra field).
 20. **CSRF** — foreign `Origin`/`Referer` and cross-site/same-site `Sec-Fetch-Site` writes get 403; same-origin and header-less machine clients pass.
 21. **Theme** — choosing Dark stores it; after a reload the boot script applies it before paint; no critical a11y violations in dark.
 22. **Axe** — no critical WCAG A/AA violations.

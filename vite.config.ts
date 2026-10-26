@@ -90,6 +90,8 @@ export default defineConfig({
       ".cloudflare/**",
       "data/**",
       "styled-system/**",
+      "test-results/**",
+      "playwright-report/**",
     ],
   },
   lint: {
@@ -124,8 +126,8 @@ export default defineConfig({
       "check:effect": { command: "node scripts/effect/strict.mjs", cache: false },
       "db:migrate": { command: "node scripts/db-local.mjs migrate", cache: false },
       "db:seed": { command: "node scripts/db-local.mjs seed", cache: false },
-      // Against a running `vp run dev` (or BASE_URL); not part of the gate.
-      e2e: { command: "node scripts/e2e.mjs", cache: false },
+      // Playwright Test against a running `vp run dev` (or BASE_URL); not part of the gate.
+      e2e: { command: "playwright test --config scripts/e2e/playwright.config.ts", cache: false },
       // Read-only Workers Observability query (docs/observability.md); not part of the gate.
       observe: { command: "node scripts/observe.mjs", cache: false },
       "pre-commit": { command: "vp staged", cache: false },
