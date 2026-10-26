@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { cn } from "@/lib/utils";
+import { css } from "styled-system/css";
 import { matchesQuery } from "../shared/query.ts";
 import {
   CreateTaskInput,
@@ -36,6 +36,59 @@ export type BoardView = "list" | "table";
 
 type FormValues = typeof CreateTaskInput.Encoded;
 type SubmitValues = typeof CreateTaskInput.Type;
+
+const board = css({
+  mx: "auto",
+  display: "grid",
+  maxWidth: "3xl",
+  gap: "4",
+  px: "5",
+  pt: "10",
+  pb: "16",
+  smDown: { pt: "6" },
+});
+
+/** The list dims (after a beat) only while it answers another URL. */
+const dimmed = css({
+  transitionProperty: "opacity",
+  transitionDuration: "normal",
+  _switching: { opacity: "dim", transitionDelay: "normal" },
+});
+
+const row = css({
+  display: "grid",
+  minHeight: "16",
+  gridTemplateColumns: "auto minmax(0, 1fr) auto",
+  alignItems: "center",
+  gap: "3.5",
+  py: "2.5",
+  pr: "3",
+  pl: "4",
+  transitionProperty: "background-color",
+  transitionDuration: "normal",
+  _hover: { bg: "muted/40" },
+  "& + &": { borderTopWidth: "thin" },
+  _provisional: {
+    animation: "pulse",
+    bgGradient: "to-r",
+    gradientFrom: "transparent",
+    gradientVia: "accent",
+    gradientTo: "transparent",
+  },
+});
+
+const createForm = css({
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr) 10rem 8rem auto",
+  alignItems: "start",
+  gap: "2.5",
+  borderRadius: "xl",
+  borderWidth: "thin",
+  bg: "card",
+  p: "3",
+  boxShadow: "sm",
+  smDown: { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" },
+});
 
 export function TaskBoard({
   filter,
@@ -108,19 +161,35 @@ export function TaskBoard({
   const filtered = query.q !== "" || query.status !== undefined;
 
   return (
-    <main className="mx-auto grid max-w-3xl gap-4 px-5 pt-10 pb-16 max-sm:pt-6">
-      <header className="mb-2">
-        <h1 className="flex items-baseline gap-2.5 text-3xl font-semibold tracking-tight">
+    <main className={board}>
+      <header className={css({ mb: "2" })}>
+        <h1
+          className={css({
+            display: "flex",
+            alignItems: "baseline",
+            gap: "2.5",
+            fontSize: "3xl",
+            lineHeight: "tight",
+            fontWeight: "semibold",
+            letterSpacing: "tight",
+          })}
+        >
           Tasks
           <span
-            className="font-mono text-lg font-medium text-muted-foreground tabular-nums"
+            className={css({
+              fontFamily: "mono",
+              fontSize: "lg",
+              fontWeight: "medium",
+              color: "muted.foreground",
+              fontVariantNumeric: "tabular-nums",
+            })}
             data-testid="task-count"
             aria-live="polite"
           >
             {page?.total ?? 0}
           </span>
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className={css({ mt: "1", fontSize: "sm", color: "muted.foreground" })}>
           Rendered on the server from D1, cached in an Effect Atom, written through Effect RPC.
         </p>
       </header>
@@ -144,7 +213,13 @@ export function TaskBoard({
       ))}
 
       <section
-        className="overflow-hidden rounded-xl border bg-card shadow-sm"
+        className={css({
+          overflow: "hidden",
+          borderRadius: "xl",
+          borderWidth: "thin",
+          bg: "card",
+          boxShadow: "sm",
+        })}
         aria-busy={switching}
         data-switching={switching || undefined}
       >
@@ -160,12 +235,16 @@ export function TaskBoard({
         )}
         {page === undefined && loadError === undefined && (
           <State testId="loading" aria-live="polite">
-            <Loader2Icon className="size-4 animate-spin" aria-hidden="true" /> Loading tasks…
+            <Loader2Icon
+              className={css({ width: "4", height: "4", animation: "spin" })}
+              aria-hidden="true"
+            />{" "}
+            Loading tasks…
           </State>
         )}
         {page !== undefined && page.tasks.length === 0 && (
           <State testId="empty" role="status">
-            <p className="font-semibold text-foreground">
+            <p className={css({ fontWeight: "semibold", color: "foreground" })}>
               {filtered ? "Nothing matches" : "No tasks yet"}
             </p>
             <p>{filtered ? "Try another search or status." : "Add your first one above."}</p>
@@ -173,7 +252,7 @@ export function TaskBoard({
         )}
 
         {page !== undefined && page.tasks.length > 0 && (
-          <div className={cn("transition-opacity", switching && "opacity-60 delay-150")}>
+          <div className={dimmed}>
             {view === "table" ? (
               <TaskTable
                 tasks={page.tasks}
@@ -185,7 +264,7 @@ export function TaskBoard({
               />
             ) : (
               <ul
-                className="divide-y outline-none"
+                className={css({ outline: "none" })}
                 data-testid="tasks"
                 ref={listRef}
                 tabIndex={-1}
@@ -224,14 +303,14 @@ function Banner({
 }) {
   return (
     <Alert
-      variant={tone === "error" ? "destructive" : "default"}
+      variant={tone === "error" ? "destructive" : "info"}
       data-testid={testId}
       role={tone === "error" ? "alert" : "status"}
     >
       {tone === "error" ? <CircleAlertIcon /> : <InfoIcon />}
       <AlertDescription>{children}</AlertDescription>
       <AlertAction>
-        <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={onDismiss}>
+        <Button variant="ghost" size="iconXs" aria-label="Dismiss" onClick={onDismiss}>
           <XIcon />
         </Button>
       </AlertAction>
@@ -251,7 +330,16 @@ function State({
 }) {
   return (
     <div
-      className="grid justify-items-center gap-2 px-4 py-12 text-center text-sm text-muted-foreground"
+      className={css({
+        display: "grid",
+        justifyItems: "center",
+        gap: "2",
+        px: "4",
+        py: "12",
+        textAlign: "center",
+        fontSize: "sm",
+        color: "muted.foreground",
+      })}
       data-testid={testId}
       {...aria}
     >
@@ -274,19 +362,27 @@ function TaskRow({
   const actions = useTaskActions(task, confirmed, track);
   return (
     <li
-      className={cn(
-        "group/row grid min-h-15 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3.5 py-2.5 pr-3 pl-4 transition-colors hover:bg-muted/40",
-        actions.provisional &&
-          "animate-pulse bg-linear-to-r from-transparent via-accent to-transparent",
-      )}
+      className={row}
+      data-row
+      data-provisional={actions.provisional || undefined}
       data-done={task.done || undefined}
       data-locked={task.locked || undefined}
       data-testid={`task-${task.id}`}
     >
       <TaskCheckbox task={task} actions={actions} />
-      <div className="grid min-w-0 gap-0.5">
-        <TaskTitle task={task} className="wrap-anywhere" testId="task-title" />
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <div className={css({ display: "grid", minWidth: "0", gap: "0.5" })}>
+        <TaskTitle task={task} className={css({ overflowWrap: "anywhere" })} testId="task-title" />
+        <span
+          className={css({
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            columnGap: "3",
+            rowGap: "1",
+            fontSize: "xs",
+            color: "muted.foreground",
+          })}
+        >
           <PriorityLabel priority={task.priority} />
           <span>Due {formatDue(task.due)}</span>
           {task.locked && <Badge variant="secondary">Locked</Badge>}
@@ -361,44 +457,44 @@ function CreateTaskForm({
 
   return (
     <form
-      className="grid grid-cols-[minmax(0,1fr)_10rem_8rem_auto] items-start gap-2.5 rounded-xl border bg-card p-3 shadow-sm max-sm:grid-cols-2"
+      className={createForm}
       data-testid="create-form"
       aria-label="New task"
       aria-busy={form.formState.isSubmitting}
       onSubmit={(event) => void onSubmit(event)}
     >
-      <Field className="gap-1.5 max-sm:col-span-2">
+      <Field className={css({ smDown: { gridColumn: "span 2" } })}>
         <FieldLabel htmlFor="title">Title</FieldLabel>
         <Input
           id="title"
           {...form.register("title")}
           {...invalid("title")}
-          className="h-9"
+          size="lg"
           data-testid="title"
           placeholder="What needs doing?"
           autoComplete="off"
         />
         {fieldError("title")}
       </Field>
-      <Field className="gap-1.5">
+      <Field>
         <FieldLabel htmlFor="due">Due</FieldLabel>
         <Input
           id="due"
           type="date"
           {...form.register("due")}
           {...invalid("due")}
-          className="h-9"
+          size="lg"
           data-testid="due"
         />
         {fieldError("due")}
       </Field>
-      <Field className="gap-1.5">
+      <Field>
         <FieldLabel htmlFor="priority">Priority</FieldLabel>
         <NativeSelect
           id="priority"
           {...form.register("priority")}
           {...invalid("priority")}
-          className="w-full [&>select]:h-9"
+          size="lg"
           data-testid="priority"
         >
           {(Object.keys(priorityLabel) as ReadonlyArray<Priority>).map((key) => (
@@ -411,7 +507,8 @@ function CreateTaskForm({
       </Field>
       <Button
         type="submit"
-        className="mt-[1.375rem] h-9 max-sm:col-span-2 max-sm:mt-0"
+        size="lg"
+        className={css({ mt: "5", smDown: { gridColumn: "span 2", mt: "0" } })}
         data-testid="create-submit"
         disabled={!hydrated || form.formState.isSubmitting}
       >

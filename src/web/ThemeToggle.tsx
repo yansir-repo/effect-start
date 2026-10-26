@@ -1,48 +1,49 @@
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { useSyncExternalStore } from "react";
+import { css } from "styled-system/css";
 import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  Menu,
+  MenuContent,
+  MenuRadioItem,
+  MenuRadioItemGroup,
+  MenuTrigger,
+} from "@/components/ui/menu";
 import { currentTheme, setTheme, subscribeTheme, THEMES, type Theme } from "./theme.ts";
 
 const LABEL: Record<Theme, string> = { light: "Light", dark: "Dark", system: "System" };
 const ICON = { light: SunIcon, dark: MoonIcon, system: MonitorIcon } as const;
 
-/** The trigger's icon is the resolved scheme (CSS `dark:`), so it needs no state. */
+/** The trigger's icon is the resolved scheme (the `_dark` condition), so it needs no state. */
 export function ThemeToggle() {
   // The server cannot know the stored preference, so it renders "system".
   const theme = useSyncExternalStore(subscribeTheme, currentTheme, () => "system" as const);
 
-  const choose = (value: string) => {
+  const choose = ({ value }: { readonly value: string }) => {
     setTheme(THEMES.find((candidate) => candidate === value) ?? "system");
   };
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <Menu positioning={{ placement: "bottom-end", gutter: 4 }}>
+      <MenuTrigger asChild>
         <Button variant="ghost" size="icon" aria-label="Theme" data-testid="theme-toggle">
-          <SunIcon className="dark:hidden" />
-          <MoonIcon className="hidden dark:block" />
+          <SunIcon className={css({ _dark: { display: "none" } })} />
+          <MoonIcon className={css({ display: "none", _dark: { display: "block" } })} />
         </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-36">
-        <DropdownMenuRadioGroup value={theme} onValueChange={choose}>
+      </MenuTrigger>
+      <MenuContent className={css({ width: "36" })}>
+        <MenuRadioItemGroup value={theme} onValueChange={choose}>
           {THEMES.map((value) => {
             const Icon = ICON[value];
             return (
-              <DropdownMenuRadioItem key={value} value={value} data-testid={`theme-${value}`}>
+              <MenuRadioItem key={value} value={value} data-testid={`theme-${value}`}>
                 <Icon />
                 {LABEL[value]}
-              </DropdownMenuRadioItem>
+              </MenuRadioItem>
             );
           })}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </MenuRadioItemGroup>
+      </MenuContent>
+    </Menu>
   );
 }

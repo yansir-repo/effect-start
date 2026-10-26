@@ -4,11 +4,13 @@ import { ChevronLeftIcon, ChevronRightIcon, RefreshCwIcon, SearchIcon } from "lu
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { toggleVariants } from "@/components/ui/toggle";
-import { cn } from "@/lib/utils";
+import { css, cx } from "styled-system/css";
+import { toggle } from "styled-system/recipes";
 import type { TaskFilter, TaskPage, TaskStatus } from "../shared/tasks.ts";
 
 type To = "/" | "/table";
+
+const spinning = css({ animation: "spin" });
 
 const STATUSES: ReadonlyArray<readonly [TaskStatus | undefined, string]> = [
   [undefined, "All"],
@@ -51,23 +53,54 @@ export function TaskToolbar({
   }, [debounced, filter, navigate, to]);
 
   return (
-    <div className="flex items-center gap-2 border-b p-2 max-sm:flex-wrap" data-testid="filters">
-      <label className="relative min-w-0 flex-1 max-sm:basis-full">
+    <div
+      className={css({
+        display: "flex",
+        alignItems: "center",
+        gap: "2",
+        borderBottomWidth: "thin",
+        p: "2",
+        smDown: { flexWrap: "wrap" },
+      })}
+      data-testid="filters"
+    >
+      <label
+        className={css({
+          position: "relative",
+          minWidth: "0",
+          flex: "1",
+          smDown: { flexBasis: "full" },
+        })}
+      >
         <SearchIcon
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          className={css({
+            pointerEvents: "none",
+            position: "absolute",
+            top: "1/2",
+            left: "2.5",
+            width: "4",
+            height: "4",
+            transform: "translateY(-50%)",
+            color: "muted.foreground",
+          })}
           aria-hidden="true"
         />
-        <span className="sr-only">Search tasks</span>
+        <span className={css({ srOnly: true })}>Search tasks</span>
         <Input
           type="search"
           data-testid="search"
           value={q}
           placeholder="Search tasks"
-          className="h-8 border-transparent bg-muted pl-8 shadow-none"
+          variant="filled"
+          className={css({ pl: "8" })}
           onChange={(event) => setQ(event.currentTarget.value)}
         />
       </label>
-      <div className="inline-flex rounded-lg bg-muted p-0.5" role="group" aria-label="Status">
+      <div
+        className={css({ display: "inline-flex", borderRadius: "lg", bg: "muted", p: "0.5" })}
+        role="group"
+        aria-label="Status"
+      >
         {STATUSES.map(([status, label]) => {
           const active = filter.status === status;
           return (
@@ -77,11 +110,7 @@ export function TaskToolbar({
               search={{ ...filter, status, page: 1 }}
               data-testid={`status-${status ?? "all"}`}
               aria-current={active ? "page" : undefined}
-              data-state={active ? "on" : "off"}
-              className={cn(
-                toggleVariants({ size: "sm" }),
-                "px-3 no-underline data-[state=on]:bg-card data-[state=on]:shadow-xs",
-              )}
+              className={toggle({ variant: "segment" })}
             >
               {label}
             </Link>
@@ -90,7 +119,7 @@ export function TaskToolbar({
       </div>
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="iconSm"
         data-testid="refresh"
         aria-label="Refresh"
         title="Refresh"
@@ -98,7 +127,7 @@ export function TaskToolbar({
         aria-busy={refreshing}
         onClick={onRefresh}
       >
-        <RefreshCwIcon className={cn(refreshing && "animate-spin")} />
+        <RefreshCwIcon className={cx(refreshing && spinning)} />
       </Button>
     </div>
   );
@@ -119,17 +148,30 @@ export function TaskPager({
   const last = Math.min(page.total, page.page * page.pageSize);
   return (
     <nav
-      className="flex items-center justify-between gap-4 border-t bg-muted/50 py-1.5 pr-2 pl-4 text-xs text-muted-foreground tabular-nums"
+      className={css({
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: "4",
+        borderTopWidth: "thin",
+        bg: "muted/50",
+        py: "1.5",
+        pr: "2",
+        pl: "4",
+        fontSize: "xs",
+        color: "muted.foreground",
+        fontVariantNumeric: "tabular-nums",
+      })}
       aria-label="Pagination"
     >
       <span data-testid="page-info" aria-live="polite">
         Page {page.page} of {pages}
-        <span className="max-sm:hidden">
+        <span className={css({ smDown: { display: "none" } })}>
           {" · "}
           {first}–{last} of {page.total}
         </span>
       </span>
-      <div className="flex gap-1">
+      <div className={css({ display: "flex", gap: "1" })}>
         <PageLink
           to={to}
           search={{ ...filter, page: page.page - 1 }}

@@ -272,7 +272,7 @@ const changeElsewhere = async (rowTitle) => {
 
 const createdRow = page.locator("li", { hasText: title });
 const createdId = (await createdRow.getAttribute("data-testid")).slice("task-".length);
-const createdToggle = createdRow.locator('[role="checkbox"]');
+const createdToggle = createdRow.locator('[data-testid^="toggle-"]');
 const checked = (expected) => async () => (await createdToggle.isChecked()) === expected;
 
 // 5. Optimistic toggle: checked while ToggleTask is held, and still after the
@@ -391,7 +391,9 @@ assert.ok(
 console.log("PASS table: TanStack Table + Virtual");
 
 // 12b. The table rows carry the same actions as the list: toggle and delete.
-const tableToggle = tablePage.locator('[data-testid="table-task-seed-normal"] [role="checkbox"]');
+const tableToggle = tablePage.locator(
+  '[data-testid="table-task-seed-normal"] [data-testid="toggle-seed-normal"]',
+);
 const tableToggled = tablePage.waitForResponse(
   (response) =>
     response.url().includes("/api/rpc") &&

@@ -1,10 +1,11 @@
 import { useEffect, type ReactNode } from "react";
 import { HeadContent, Link, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
 import { DownloadIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { css } from "styled-system/css";
+import { button, toggle } from "styled-system/recipes";
 import appCss from "../app.css?url";
 import { LOCALE } from "../shared/locale.ts";
+import { statusPage } from "../web/RouteStates.tsx";
 import { themeBootScript } from "../web/theme.ts";
 import { ThemeToggle } from "../web/ThemeToggle.tsx";
 
@@ -24,11 +25,11 @@ export const Route = createRootRoute({
   }),
   component: RootDocument,
   notFoundComponent: () => (
-    <main className="mx-auto grid max-w-3xl justify-items-center gap-3 px-5 py-24 text-center">
-      <p className="font-semibold">Not found</p>
-      <Button asChild variant="outline">
-        <a href="/">Back to tasks</a>
-      </Button>
+    <main className={statusPage}>
+      <p className={css({ fontWeight: "semibold" })}>Not found</p>
+      <a href="/" className={button({ variant: "outline" })}>
+        Back to tasks
+      </a>
     </main>
   ),
 });
@@ -46,19 +47,64 @@ function RootDocument(): ReactNode {
         <HeadContent />
       </head>
       <body>
-        <header className="sticky top-0 z-10 border-b bg-background/80 backdrop-blur-md backdrop-saturate-150">
-          <div className="mx-auto flex max-w-3xl items-center gap-4 px-5 py-2.5">
+        <header
+          className={css({
+            position: "sticky",
+            top: "0",
+            zIndex: "sticky",
+            borderBottomWidth: "thin",
+            bg: "background/80",
+            backdropFilter: "auto",
+            backdropBlur: "md",
+            backdropSaturate: "1.5",
+          })}
+        >
+          <div
+            className={css({
+              mx: "auto",
+              display: "flex",
+              maxWidth: "3xl",
+              alignItems: "center",
+              gap: "4",
+              px: "5",
+              py: "2.5",
+            })}
+          >
             <a
               href="/"
-              className="inline-flex items-center gap-2 font-mono text-sm font-semibold whitespace-nowrap no-underline"
+              className={css({
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "2",
+                fontFamily: "mono",
+                fontSize: "sm",
+                fontWeight: "semibold",
+                whiteSpace: "nowrap",
+                textDecoration: "none",
+              })}
             >
               <span
                 aria-hidden="true"
-                className="size-3.5 rounded-full bg-[conic-gradient(var(--primary)_0_50%,var(--foreground)_50%_100%)]"
+                className={css({
+                  width: "3.5",
+                  height: "3.5",
+                  borderRadius: "full",
+                  backgroundImage:
+                    "conic-gradient({colors.primary} 0 50%, {colors.foreground} 50% 100%)",
+                })}
               />
               effect-start
             </a>
-            <nav aria-label="View" className="flex gap-1">
+            <nav
+              aria-label="View"
+              className={css({
+                display: "flex",
+                gap: "0.5",
+                borderRadius: "lg",
+                bg: "muted",
+                p: "0.5",
+              })}
+            >
               {(
                 [
                   ["/", "List"],
@@ -69,22 +115,17 @@ function RootDocument(): ReactNode {
                   key={to}
                   to={to}
                   activeOptions={{ exact: true, includeSearch: false }}
-                  className={cn(
-                    "rounded-md px-2.5 py-1 text-sm text-muted-foreground no-underline hover:bg-muted hover:text-foreground",
-                    "aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-xs aria-[current=page]:ring-1 aria-[current=page]:ring-border",
-                  )}
+                  className={toggle({ variant: "segment" })}
                 >
                   {label}
                 </Link>
               ))}
             </nav>
-            <div className="ml-auto flex items-center gap-1">
-              <Button asChild variant="ghost" size="sm">
-                <a href="/api/export" download>
-                  <DownloadIcon />
-                  <span className="max-sm:sr-only">Export CSV</span>
-                </a>
-              </Button>
+            <div className={css({ ml: "auto", display: "flex", alignItems: "center", gap: "1" })}>
+              <a href="/api/export" download className={button({ variant: "ghost", size: "sm" })}>
+                <DownloadIcon />
+                <span className={css({ smDown: { srOnly: true } })}>Export CSV</span>
+              </a>
               <ThemeToggle />
             </div>
           </div>

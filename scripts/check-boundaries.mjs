@@ -1,7 +1,7 @@
 /**
  * Source-level policy gate: where Effect programs are run, where server
  * functions are declared, and the UI rules from AGENTS.md that would otherwise
- * be prose (one validator, one token set, one class merger).
+ * be prose (one validator, one token set, one class merger, one styling system).
  *
  * "Server-only code stays out of the browser" is not checked here: a regex
  * over sources cannot see re-exports or dynamic imports. `vite.config.ts`
@@ -41,14 +41,27 @@ const rules = [
     allowed: new Set(),
   },
   {
-    name: "no literal colors in components: use the tokens in src/app.css",
+    name: "no literal colors in components: use the tokens in panda.config.ts",
     pattern: /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl|oklch)a?\(/g,
     allowed: new Set(),
   },
   {
-    name: "classes merge only through cn() (src/lib/utils.ts)",
-    pattern: /\b(?:twMerge|clsx)\s*\(|className=\{`/g,
-    allowed: new Set(["src/lib/utils.ts"]),
+    // strictTokens admits `"[raw]"` as an escape hatch; here it is closed, so
+    // every token-mapped value is a token from panda.config.ts.
+    name: "no arbitrary `[value]` styles: add a token to panda.config.ts",
+    pattern: /:\s*["'`]\[[^"'`]*\]["'`]/g,
+    allowed: new Set(),
+  },
+  {
+    name: "classes come from css()/recipes and merge only through cx() (styled-system/css)",
+    pattern: /\b(?:twMerge|clsx|cn)\s*\(|className=["'`]|className=\{\s*["'`]/g,
+    allowed: new Set(),
+  },
+  {
+    name: "one styling system: Panda + Ark (no Tailwind, Radix, cva/clsx)",
+    pattern:
+      /from\s+["'](?:radix-ui|@radix-ui\/[^"']*|tailwindcss|tailwind-merge|clsx|class-variance-authority)["']/g,
+    allowed: new Set(),
   },
 ];
 

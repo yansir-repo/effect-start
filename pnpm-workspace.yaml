@@ -5,6 +5,7 @@ allowBuilds:
   workerd: true
   esbuild: true
   sharp: true
+  "@parcel/watcher": false
 
 # The toolchain is Vite+ (`vp`): vite is its core (Vite 8 under the vite-plus
 # version number), vitest is the one it drives. Every package that asks for

@@ -1,14 +1,38 @@
 import { Loader2Icon } from "lucide-react";
+import { css } from "styled-system/css";
 import { Button } from "@/components/ui/button";
+
+/** A centered status page: pending, error, not found. */
+export const statusPage = css({
+  mx: "auto",
+  display: "grid",
+  justifyItems: "center",
+  gap: "3",
+  maxWidth: "3xl",
+  px: "5",
+  py: "24",
+  textAlign: "center",
+});
 
 export function RoutePending() {
   return (
-    <main className="mx-auto max-w-3xl px-5 py-24">
+    <main className={statusPage}>
       <div
-        className="flex items-center justify-center gap-2 text-sm text-muted-foreground"
+        className={css({
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: "2",
+          fontSize: "sm",
+          color: "muted.foreground",
+        })}
         data-testid="route-pending"
       >
-        <Loader2Icon className="size-4 animate-spin" aria-hidden="true" /> Loading…
+        <Loader2Icon
+          className={css({ width: "4", height: "4", animation: "spin" })}
+          aria-hidden="true"
+        />{" "}
+        Loading…
       </div>
     </main>
   );
@@ -23,10 +47,16 @@ export function RouteError({
 }) {
   const message = error instanceof Error ? error.message : String(error);
   return (
-    <main className="mx-auto grid max-w-3xl justify-items-center gap-3 px-5 py-24 text-center">
-      <p className="font-semibold">Something went wrong</p>
+    <main className={statusPage}>
+      <p className={css({ fontWeight: "semibold" })}>Something went wrong</p>
       <pre
-        className="max-w-full font-mono text-sm whitespace-pre-wrap text-destructive"
+        className={css({
+          maxWidth: "full",
+          fontFamily: "mono",
+          fontSize: "sm",
+          whiteSpace: "pre-wrap",
+          color: "destructive",
+        })}
         data-testid="route-error"
       >
         {message}
