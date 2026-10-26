@@ -16,13 +16,25 @@
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import path from "node:path";
 import { D1_DATABASE_ID } from "../cloudflare.config.ts";
 
 const dryRun = process.argv.includes("--dry-run");
 
+/**
+ * The project's own `cf` (pinned in the lockfile), never one from PATH: a plain
+ * `node` process has no `node_modules/.bin` on PATH, so the build machine had
+ * no `cf` at all, while a machine with a global `cf` ran a different version.
+ */
+const CF = path.resolve("node_modules/.bin/cf");
+
 const run = (args) => {
   console.log(`$ cf ${args.join(" ")}`);
-  const result = spawnSync("cf", args, { stdio: "inherit" });
+  const result = spawnSync(CF, args, { stdio: "inherit" });
+  if (result.error !== undefined) {
+    console.error(`deploy: could not start ${CF}: ${result.error.message}`);
+    process.exit(1);
+  }
   if (result.status !== 0) process.exit(result.status ?? 1);
 };
 
