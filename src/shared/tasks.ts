@@ -85,6 +85,14 @@ export type DeleteTaskInput = typeof DeleteTaskInput.Type;
 export const TaskStatus = Schema.Literals(["open", "done"]);
 export type TaskStatus = typeof TaskStatus.Type;
 
+/** Lock or unlock: a CAS write like the others, with the target state explicit. */
+export const SetTaskLockedInput = Schema.Struct({
+  id: Schema.String,
+  expectedVersion: ExpectedVersion,
+  locked: Schema.Boolean,
+});
+export type SetTaskLockedInput = typeof SetTaskLockedInput.Type;
+
 /** URL/filter state; every field is optional so `validateSearch` can hand it through. */
 export const TaskFilter = Schema.Struct({
   status: Schema.optional(TaskStatus),
@@ -148,5 +156,10 @@ export class TaskConflict extends Schema.TaggedError<TaskConflict>()("TaskConfli
   message: Schema.String,
 }) {}
 
+/** Failures of a write guarded by "unlocked" (toggle, delete). */
 export const TaskError = Schema.Union([TaskNotFound, TaskLocked, TaskConflict]);
 export type TaskError = typeof TaskError.Type;
+
+/** Failures of a write guarded only by version (lock/unlock): it cannot be "locked". */
+export const TaskVersionError = Schema.Union([TaskNotFound, TaskConflict]);
+export type TaskVersionError = typeof TaskVersionError.Type;

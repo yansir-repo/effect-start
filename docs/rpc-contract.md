@@ -8,6 +8,7 @@
 | `CreateTask` | `object` | `object` | — |
 | `DeleteTask` | `object` | `object` | `union` |
 | `ListTasks` | `object` | `object` | — |
+| `SetTaskLocked` | `object` | `object` | `union` |
 | `ToggleTask` | `object` | `object` | `union` |
 
 ## CreateTask
@@ -432,6 +433,160 @@
     "pageSize"
   ],
   "type": "object"
+}
+```
+
+## SetTaskLocked
+
+### Payload
+
+```json
+{
+  "additionalProperties": true,
+  "properties": {
+    "expectedVersion": {
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "id": {
+      "type": "string"
+    },
+    "locked": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "expectedVersion",
+    "locked"
+  ],
+  "type": "object"
+}
+```
+
+### Success
+
+```json
+{
+  "additionalProperties": true,
+  "properties": {
+    "createdAt": {
+      "type": "string"
+    },
+    "done": {
+      "type": "boolean"
+    },
+    "due": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "locked": {
+      "type": "boolean"
+    },
+    "priority": {
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "version": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "enum": [
+            "Infinity",
+            "-Infinity",
+            "NaN"
+          ],
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "due",
+    "priority",
+    "done",
+    "locked",
+    "version",
+    "createdAt"
+  ],
+  "type": "object"
+}
+```
+
+### Error
+
+```json
+{
+  "$defs": {
+    "TaskConflictEncoded": {
+      "additionalProperties": true,
+      "properties": {
+        "_tag": {
+          "enum": [
+            "TaskConflict"
+          ],
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "id",
+        "message"
+      ],
+      "type": "object"
+    },
+    "TaskNotFoundEncoded": {
+      "additionalProperties": true,
+      "properties": {
+        "_tag": {
+          "enum": [
+            "TaskNotFound"
+          ],
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "id",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  "anyOf": [
+    {
+      "$ref": "#/$defs/TaskNotFoundEncoded"
+    },
+    {
+      "$ref": "#/$defs/TaskConflictEncoded"
+    }
+  ]
 }
 ```
 

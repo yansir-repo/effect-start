@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { TasksRpcs } from "../shared/rpc.ts";
-import { createTask, deleteTask, listTasks, toggleTask } from "./tasks.ts";
+import { createTask, deleteTask, listTasks, setTaskLocked, toggleTask } from "./tasks.ts";
 import { CurrentUser } from "./user.ts";
 
 /**
@@ -15,6 +15,8 @@ export const TasksHandlers = TasksRpcs.toLayer(
       CreateTask: ({ input, commandId }) => createTask(input, commandId, user.id),
       ToggleTask: ({ id, expectedVersion }) => toggleTask(id, expectedVersion, user.id),
       DeleteTask: ({ id, expectedVersion }) => deleteTask(id, expectedVersion, user.id),
+      SetTaskLocked: ({ id, expectedVersion, locked }) =>
+        setTaskLocked(id, expectedVersion, locked, user.id),
     };
   }),
 );

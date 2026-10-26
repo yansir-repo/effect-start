@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { insertIntoPage, removeFromPage, togglePage } from "./optimistic.ts";
+import { insertIntoPage, removeFromPage, setLockedInPage, togglePage } from "./optimistic.ts";
 import type { Task, TaskPage } from "./tasks.ts";
 
 const base: Task = {
@@ -29,6 +29,14 @@ describe("optimistic page reducers", () => {
       [false, 1],
     ]);
     expect(next.total).toBe(2);
+  });
+
+  it("sets the lock state of one task and bumps its version", () => {
+    const next = setLockedInPage(page([base, other], 2), "b", true);
+    expect(next.tasks.map((task) => [task.locked, task.version])).toEqual([
+      [false, 1],
+      [true, 2],
+    ]);
   });
 
   it("removes a row and its count together", () => {

@@ -18,12 +18,12 @@ const STATUSES: ReadonlyArray<readonly [TaskStatus | undefined, string]> = [
 export function TaskToolbar({
   filter,
   to,
-  updating,
+  refreshing,
   onRefresh,
 }: {
   readonly filter: TaskFilter;
   readonly to: To;
-  readonly updating: boolean;
+  readonly refreshing: boolean;
   readonly onRefresh: () => void;
 }) {
   const [q, setQ] = useState(filter.q ?? "");
@@ -76,11 +76,11 @@ export function TaskToolbar({
         data-testid="refresh"
         aria-label="Refresh"
         title="Refresh"
-        disabled={updating}
-        aria-busy={updating}
+        disabled={refreshing}
+        aria-busy={refreshing}
         onClick={onRefresh}
       >
-        <RefreshIcon spinning={updating} />
+        <RefreshIcon spinning={refreshing} />
       </button>
     </div>
   );

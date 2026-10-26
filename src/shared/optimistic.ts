@@ -14,6 +14,13 @@ export const togglePage = (page: TaskPage, id: string): TaskPage => ({
   ),
 });
 
+export const setLockedInPage = (page: TaskPage, id: string, locked: boolean): TaskPage => ({
+  ...page,
+  tasks: page.tasks.map((task) =>
+    task.id === id ? { ...task, locked, version: task.version + 1 } : task,
+  ),
+});
+
 export const removeFromPage = (page: TaskPage, id: string): TaskPage =>
   page.tasks.some((task) => task.id === id)
     ? { ...page, tasks: page.tasks.filter((task) => task.id !== id), total: page.total - 1 }

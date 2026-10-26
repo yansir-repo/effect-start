@@ -13,7 +13,15 @@ import {
   type Task,
   type TaskFilter,
 } from "../shared/tasks.ts";
-import { createTask, deleteTask, optimisticPage, pageAtom, toggleTask } from "./api.ts";
+import {
+  createTask,
+  deleteTask,
+  optimisticPage,
+  pageAtom,
+  sameQuery,
+  setTaskLocked,
+  toggleTask,
+} from "./api.ts";
 import { failureMessage, isStale } from "./errors.ts";
 import { formatDue, priorityLabel } from "./format.ts";
 import { TaskPager, TaskToolbar } from "./TaskFilters.tsx";
@@ -25,8 +33,12 @@ export type BoardView = "list" | "table";
 type FormValues = typeof CreateTaskInput.Encoded;
 type SubmitValues = typeof CreateTaskInput.Type;
 
-/** How a finished write is reported. `true` iff it succeeded. */
-type Settle = (exit: Exit.Exit<unknown, unknown>) => boolean;
+/**
+ * Every write goes through one tracker: starting a write clears the previous
+ * error, finishing it reports (message, stale-page refetch, other tabs). It
+ * hands the exit back so the caller can react to its own outcome.
+ */
+type Track = <A>(write: () => Promise<Exit.Exit<A, unknown>>) => Promise<Exit.Exit<A, unknown>>;
 
 export function TaskBoard({
   filter,
@@ -45,21 +57,23 @@ export function TaskBoard({
   const [notice, setNotice] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
-  const page = Option.getOrUndefined(AsyncResult.value(shown));
+  const loaded = Option.getOrUndefined(AsyncResult.value(shown));
+  const page = loaded?.page;
   const loadError = AsyncResult.isFailure(shown)
     ? failureMessage(shown.cause, "Could not load tasks.")
     : undefined;
 
-  /** One report path for every write: message, stale-page refetch, other tabs. */
-  const settle: Settle = (exit) => {
-    if (Exit.isSuccess(exit)) {
-      setError(null);
-      notifyTasksChanged();
-      return true;
-    }
-    setError(failureMessage(exit.cause) ?? null);
-    if (isStale(exit.cause)) refresh();
-    return false;
+  const track: Track = (write) => {
+    setError(null);
+    return write().then((exit) => {
+      if (Exit.isSuccess(exit)) {
+        notifyTasksChanged();
+      } else {
+        setError(failureMessage(exit.cause) ?? null);
+        if (isStale(exit.cause)) refresh();
+      }
+      return exit;
+    });
   };
 
   useEffect(() => subscribeTasksChanged(refresh), [refresh]);
@@ -68,13 +82,18 @@ export function TaskBoard({
   // last row of the last page leaves `?page=N` past the end.
   useEffect(() => {
     if (!AsyncResult.isSuccess(source) || source.waiting) return;
-    const last = Math.max(1, Math.ceil(source.value.total / source.value.pageSize));
-    if (source.value.page > last) {
+    const served = source.value.page;
+    const last = Math.max(1, Math.ceil(served.total / served.pageSize));
+    if (served.page > last) {
       void navigate({ to, search: { ...filter, page: last }, replace: true });
     }
   }, [source, filter, navigate, to]);
 
-  const updating = source.waiting;
+  // Dim only when the rows on screen answer a different URL than the current
+  // one (a new filter/page is loading). Refetching the same page after a write
+  // is not news: the write is already on screen.
+  const switching = loaded !== undefined && !sameQuery(loaded.filter, filter);
+  const refreshing = source.waiting;
   const query = resolveQuery(filter);
   const filtered = query.q !== "" || query.status !== undefined;
 
@@ -92,7 +111,7 @@ export function TaskBoard({
         </p>
       </header>
 
-      <CreateTaskForm filter={filter} settle={settle} onNotice={setNotice} />
+      <CreateTaskForm filter={filter} track={track} onNotice={setNotice} />
 
       {notice !== null && (
         <p className="banner info" data-testid="notice" role="status">
@@ -111,8 +130,8 @@ export function TaskBoard({
         </p>
       )}
 
-      <section className="sheet" aria-busy={updating} data-updating={updating || undefined}>
-        <TaskToolbar filter={filter} to={to} updating={updating} onRefresh={refresh} />
+      <section className="sheet" aria-busy={switching} data-switching={switching || undefined}>
+        <TaskToolbar filter={filter} to={to} refreshing={refreshing} onRefresh={refresh} />
 
         {loadError !== undefined && (
           <div className="state" data-testid="load-error" role="alert">
@@ -143,7 +162,7 @@ export function TaskBoard({
                 <TaskRow
                   key={task.id}
                   task={task}
-                  settle={settle}
+                  track={track}
                   onDeleted={() => listRef.current?.focus()}
                 />
               ))}
@@ -158,27 +177,31 @@ export function TaskBoard({
 
 function TaskRow({
   task,
-  settle,
+  track,
   onDeleted,
 }: {
   readonly task: Task;
-  readonly settle: Settle;
+  readonly track: Track;
   readonly onDeleted: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const toggle = useAtomSet(toggleTask(task.id), { mode: "promiseExit" });
   const remove = useAtomSet(deleteTask(task.id), { mode: "promiseExit" });
+  const lock = useAtomSet(setTaskLocked(task.id), { mode: "promiseExit" });
   // One write per row at a time: the next CAS needs the version this one makes.
   const toggling = useAtomValue(toggleTask(task.id)).waiting;
   const deleting = useAtomValue(deleteTask(task.id)).waiting;
-  const writing = toggling || deleting;
+  const locking = useAtomValue(setTaskLocked(task.id)).waiting;
+  const writing = toggling || deleting || locking;
   const provisional = task.id.startsWith("tmp:");
   const disabled = provisional || writing;
+  // A locked task refuses toggle and delete on the server; the UI says so first.
+  const frozen = disabled || task.locked;
 
   const onDelete = () =>
-    remove(task.version).then((exit) => {
+    track(() => remove(task.version)).then((exit) => {
       setConfirming(false);
-      if (settle(exit)) onDeleted();
+      if (Exit.isSuccess(exit)) onDeleted();
     });
 
   return (
@@ -195,8 +218,9 @@ function TaskRow({
         checked={task.done}
         aria-label={`Toggle ${task.title}`}
         data-testid={`toggle-${task.id}`}
-        disabled={disabled}
-        onChange={() => void toggle(task.version).then(settle)}
+        disabled={frozen}
+        title={task.locked ? "Unlock to change" : undefined}
+        onChange={() => void track(() => toggle(task.version))}
       />
       <div className="task-body">
         <span className="task-title" data-testid="task-title">
@@ -217,7 +241,7 @@ function TaskRow({
               className="button danger small"
               aria-label={`Confirm delete ${task.title}`}
               data-testid={`confirm-delete-${task.id}`}
-              disabled={disabled}
+              disabled={frozen}
               onClick={() => void onDelete()}
             >
               Delete
@@ -232,17 +256,34 @@ function TaskRow({
             </button>
           </>
         ) : (
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={`Delete ${task.title}`}
-            title="Delete"
-            data-testid={`delete-${task.id}`}
-            disabled={disabled}
-            onClick={() => setConfirming(true)}
-          >
-            <TrashIcon />
-          </button>
+          <>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={`${task.locked ? "Unlock" : "Lock"} ${task.title}`}
+              aria-pressed={task.locked}
+              title={task.locked ? "Unlock" : "Lock"}
+              data-testid={`lock-${task.id}`}
+              data-active={task.locked || undefined}
+              disabled={disabled}
+              onClick={() =>
+                void track(() => lock({ expectedVersion: task.version, locked: !task.locked }))
+              }
+            >
+              <LockIcon locked={task.locked} />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={`Delete ${task.title}`}
+              title={task.locked ? "Unlock to delete" : "Delete"}
+              data-testid={`delete-${task.id}`}
+              disabled={frozen}
+              onClick={() => setConfirming(true)}
+            >
+              <TrashIcon />
+            </button>
+          </>
         )}
       </div>
     </li>
@@ -254,11 +295,11 @@ const defaultDue = (): string => DateTime.formatIsoDate(DateTime.add(DateTime.no
 
 function CreateTaskForm({
   filter,
-  settle,
+  track,
   onNotice,
 }: {
   readonly filter: TaskFilter;
-  readonly settle: Settle;
+  readonly track: Track;
   readonly onNotice: (message: string | null) => void;
 }) {
   const create = useAtomSet(createTask, { mode: "promiseExit" });
@@ -278,12 +319,12 @@ function CreateTaskForm({
     onNotice(null);
     // Clear the form with the optimistic row, not after the reload.
     form.reset({ ...defaults, due: typed.due, priority: typed.priority });
-    return create({ input, commandId: crypto.randomUUID(), filter })
+    return track(() => create({ input, commandId: crypto.randomUUID(), filter }))
       .then((exit) => {
-        if (!settle(exit)) {
+        if (Exit.isFailure(exit)) {
           // The provisional row rolled back; give the typed values back.
           form.reset(typed);
-        } else if (Exit.isSuccess(exit) && !matchesQuery(exit.value, resolveQuery(filter))) {
+        } else if (!matchesQuery(exit.value, resolveQuery(filter))) {
           onNotice("Task created — it is hidden by the current filter.");
         }
       })
@@ -348,6 +389,21 @@ function CreateTaskForm({
         {form.formState.isSubmitting ? "Adding…" : "Add task"}
       </button>
     </form>
+  );
+}
+
+function LockIcon({ locked }: { readonly locked: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <rect x="3.25" y="7" width="9.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path
+        d={locked ? "M5.5 7V5a2.5 2.5 0 0 1 5 0v2" : "M5.5 7V5a2.5 2.5 0 0 1 4.9-.7"}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
 

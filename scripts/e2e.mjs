@@ -61,9 +61,14 @@ const rpc = (f) =>
 const existing = await rpc((client) => client.ListTasks({}));
 for (const task of existing.tasks) {
   if (task.title.startsWith("E2E ")) {
-    await rpc((client) =>
-      client.DeleteTask({ id: task.id, expectedVersion: task.version }),
-    );
+    const version = task.locked
+      ? (
+          await rpc((client) =>
+            client.SetTaskLocked({ id: task.id, expectedVersion: task.version, locked: false }),
+          )
+        ).version
+      : task.version;
+    await rpc((client) => client.DeleteTask({ id: task.id, expectedVersion: version }));
   }
   if (task.id === "seed-normal" && task.done) {
     await rpc((client) =>
@@ -167,7 +172,13 @@ assert.equal(
   initialTotal + 1,
   "the total must increment with the optimistic row",
 );
-await page.waitForTimeout(2_500);
+await page.waitForTimeout(900);
+assert.equal(
+  await page.locator(".sheet[data-switching]").count(),
+  0,
+  "refetching the same page after a write must not dim the list",
+);
+await page.waitForTimeout(1_600);
 assert.equal(
   await page.locator('[data-testid="task-title"]', { hasText: title }).count(),
   1,
@@ -178,8 +189,32 @@ assert.match(rpcBodies.slice(rpcBeforeCreate).join("\n"), /CreateTask/);
 assert.match(rpcBodies.slice(rpcBeforeCreate).join("\n"), /ListTasks/);
 console.log("PASS optimistic create + CreateTask/ListTasks invalidation");
 
+const listRefetch = () =>
+  page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/rpc") &&
+      (response.request().postData() ?? "").includes("ListTasks"),
+  );
+
+/**
+ * Another client changes the row (lock, then unlock: same content, version
+ * +2), so this tab's next write carries a stale version and the server
+ * answers TaskConflict. That is the deterministic rollback path.
+ */
+const changeElsewhere = async (rowTitle) => {
+  const { tasks } = await rpc((client) => client.ListTasks({ q: rowTitle }));
+  const row = tasks.find((task) => task.title === rowTitle);
+  const locked = await rpc((client) =>
+    client.SetTaskLocked({ id: row.id, expectedVersion: row.version, locked: true }),
+  );
+  await rpc((client) =>
+    client.SetTaskLocked({ id: row.id, expectedVersion: locked.version, locked: false }),
+  );
+};
+
 // 5. Optimistic toggle success.
 const createdRow = page.locator("li", { hasText: title });
+const createdId = (await createdRow.getAttribute("data-testid")).slice("task-".length);
 const createdToggle = createdRow.locator('input[type="checkbox"]');
 await createdToggle.click();
 await page.waitForTimeout(120);
@@ -188,33 +223,64 @@ await page.waitForTimeout(2_500);
 assert.equal(await createdToggle.isChecked(), true, "the server truth must keep the value");
 console.log("PASS optimistic success: immediate + persisted");
 
-// 6. Toggle rollback on a locked row.
-await page.click('[data-testid="toggle-seed-locked"]');
+// 6. Lock and unlock from the row. A locked row refuses toggle and delete.
+const lockButton = page.locator(`[data-testid="lock-${createdId}"]`);
+let refetch = listRefetch();
+await lockButton.click();
+await refetch;
+assert.equal(await lockButton.getAttribute("aria-pressed"), "true");
+assert.equal(await createdToggle.isDisabled(), true, "a locked row's checkbox is disabled");
+assert.equal(
+  await page.locator(`[data-testid="delete-${createdId}"]`).isDisabled(),
+  true,
+  "a locked row cannot be deleted",
+);
+const lockedOnServer = await rpc((client) => client.ListTasks({ q: title }));
+assert.equal(lockedOnServer.tasks[0].locked, true, "the lock is persisted");
+refetch = listRefetch();
+await lockButton.click();
+await refetch;
+assert.equal(await lockButton.getAttribute("aria-pressed"), "false");
+assert.equal(await createdToggle.isDisabled(), false, "unlocking re-enables the row");
+console.log("PASS lock/unlock: persisted, locked row disabled, unlock restores");
+
+// 7. Toggle rollback: a stale version is refused and the checkbox returns.
+await changeElsewhere(title);
+refetch = listRefetch();
+await createdToggle.click();
+await page.waitForTimeout(120);
+assert.equal(await createdToggle.isChecked(), false, "the stale toggle renders optimistically");
+await page.locator('[data-testid="error"]').waitFor({ timeout: 10_000 });
+assert.match(await page.locator('[data-testid="error"]').innerText(), /changed/i);
+await refetch;
+assert.equal(await createdToggle.isChecked(), true, "a refused toggle must roll back");
+console.log("PASS optimistic rollback: stale toggle reverts");
+
+// 8. Delete rollback: a stale delete is refused and the row returns.
+await changeElsewhere(title);
+refetch = listRefetch();
+await createdRow.locator('[data-testid^="delete-"]').click();
+await page.locator('[data-testid^="confirm-delete-"]').click();
 await page.waitForTimeout(120);
 assert.equal(
-  await page.locator('[data-testid="toggle-seed-locked"]').isChecked(),
-  true,
-  "the locked toggle must render optimistically first",
+  await page.locator('[data-testid="task-title"]', { hasText: title }).count(),
+  0,
+  "the stale delete must remove the row optimistically first",
 );
 await page.locator('[data-testid="error"]').waitFor({ timeout: 10_000 });
-assert.match(await page.locator('[data-testid="error"]').innerText(), /locked/i);
-await page.waitForTimeout(800);
+await refetch;
 assert.equal(
-  await page.locator('[data-testid="toggle-seed-locked"]').isChecked(),
-  false,
-  "a failed toggle must roll back",
+  await page.locator('[data-testid="task-title"]', { hasText: title }).count(),
+  1,
+  "a refused delete must roll the row back",
 );
-console.log("PASS optimistic rollback: locked task reverts");
+console.log("PASS optimistic delete rollback: row returns");
 
-// 7. Optimistic delete, then the refetch it triggers. Waiting for that
+// 8b. Optimistic delete, then the refetch it triggers. Waiting for that
 // ListTasks matters: a write that overlaps a successful one rolls back to the
 // refetched server page, not to a snapshot from before the success.
+refetch = listRefetch();
 await createdRow.locator('[data-testid^="delete-"]').click();
-const deleteRefetch = page.waitForResponse(
-  (response) =>
-    response.url().includes("/api/rpc") &&
-    (response.request().postData() ?? "").includes("ListTasks"),
-);
 await page.locator('[data-testid^="confirm-delete-"]').click();
 await page.waitForTimeout(120);
 assert.equal(
@@ -222,35 +288,13 @@ assert.equal(
   0,
   "the delete must render optimistically",
 );
-await page.waitForFunction(
-  (deleted) =>
-    ![...document.querySelectorAll('[data-testid="task-title"]')].some(
-      (element) => element.textContent === deleted,
-    ),
-  title,
-  { timeout: 10_000 },
-);
-await deleteRefetch;
-console.log("PASS optimistic delete + ListTasks invalidation");
-
-// 8. Delete rollback on a locked row.
-await page.click('[data-testid="delete-seed-locked"]');
-await page.click('[data-testid="confirm-delete-seed-locked"]');
-await page.waitForTimeout(120);
+await refetch;
 assert.equal(
-  await page.locator('[data-testid="task-seed-locked"]').count(),
+  await page.locator('[data-testid="task-title"]', { hasText: title }).count(),
   0,
-  "the locked delete must remove the row optimistically first",
+  "the server page no longer has the row",
 );
-await page.locator('[data-testid="error"]').waitFor({ timeout: 10_000 });
-assert.match(await page.locator('[data-testid="error"]').innerText(), /locked/i);
-await page.waitForTimeout(900);
-assert.equal(
-  await page.locator('[data-testid="task-seed-locked"]').count(),
-  1,
-  "a failed delete must roll the row back",
-);
-console.log("PASS optimistic delete rollback: locked row returns");
+console.log("PASS optimistic delete + ListTasks invalidation");
 
 // 9. URL search + Pacer debounce.
 await page.fill('[data-testid="search"]', "Locked");

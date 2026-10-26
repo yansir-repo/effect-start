@@ -170,6 +170,20 @@ const toggleQuery = SqlSchema.findOneOption({
     }),
 });
 
+/** Lock state is the target, not a flip, so a retried lock is still "locked". */
+const lockQuery = SqlSchema.findOneOption({
+  Request: Schema.Struct({ ...Versioned.fields, locked: Schema.Number }),
+  Result: TaskRow,
+  execute: ({ id, owner, expectedVersion, locked }) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      return yield* sql`UPDATE tasks
+                        SET locked = ${locked}, version = version + 1
+                        WHERE id = ${id} AND owner = ${owner} AND version = ${expectedVersion}
+                        RETURNING id, title, due, priority, done, locked, version, created_at`;
+    }),
+});
+
 const deleteQuery = SqlSchema.findOneOption({
   Request: Versioned,
   Result: Schema.Struct({ id: Schema.String }),
@@ -232,43 +246,62 @@ export const createTask = (
   });
 
 /**
- * A CAS write that matched no row is explained by the row's current state:
- * gone, locked, or at another version. One classifier serves every CAS write.
+ * A CAS write that matched no row is explained by the row's current state,
+ * checked in the order of the write's own predicates: the row exists, then
+ * (for guarded writes) it is unlocked, then it is at the expected version.
  */
-const explainMiss = (id: string, owner: string) =>
-  Effect.gen(function* () {
-    const current = yield* findQuery({ id, owner }).pipe(Effect.orDie);
-    if (Option.isNone(current)) {
-      return yield* new TaskNotFound({ id, message: "Task not found" });
-    }
-    if (current.value.locked === 1) {
-      return yield* new TaskLocked({ id, message: "This task is locked" });
-    }
-    return yield* new TaskConflict({
-      id,
-      message: "This task changed in another tab. Reload and try again.",
-    });
+const currentRow = (id: string, owner: string) =>
+  Effect.flatMap(findQuery({ id, owner }).pipe(Effect.orDie), (row) =>
+    Option.isSome(row)
+      ? Effect.succeed(row.value)
+      : Effect.fail(new TaskNotFound({ id, message: "Task not found" })),
+  );
+
+const conflict = (id: string) =>
+  new TaskConflict({
+    id,
+    message: "This task changed in another tab. Reload and try again.",
   });
 
-const casWrite = <A, R>(
+/** For writes guarded by `version` only. */
+const explainVersionMiss = (id: string, owner: string) =>
+  Effect.flatMap(currentRow(id, owner), () => Effect.fail(conflict(id)));
+
+/** For writes guarded by `version` and `locked = 0`. */
+const explainGuardedMiss = (id: string, owner: string) =>
+  Effect.flatMap(currentRow(id, owner), (row) =>
+    Effect.fail(
+      row.locked === 1 ? new TaskLocked({ id, message: "This task is locked" }) : conflict(id),
+    ),
+  );
+
+const casWrite = <A, R, E, R2>(
   write: Effect.Effect<Option.Option<A>, never, R>,
-  id: string,
-  owner: string,
+  explain: Effect.Effect<never, E, R2>,
 ) =>
   Effect.flatMap(write, (row) =>
-    Option.isSome(row) ? Effect.succeed(row.value) : explainMiss(id, owner),
+    Option.isSome(row) ? Effect.succeed(row.value) : explain,
   );
 
 export const toggleTask = (id: string, expectedVersion: number, owner: string) =>
   casWrite(
     toggleQuery({ id, owner, expectedVersion }).pipe(Effect.orDie),
-    id,
-    owner,
+    explainGuardedMiss(id, owner),
   ).pipe(Effect.map(toTask));
 
 export const deleteTask = (id: string, expectedVersion: number, owner: string) =>
   casWrite(
     deleteQuery({ id, owner, expectedVersion }).pipe(Effect.orDie),
-    id,
-    owner,
+    explainGuardedMiss(id, owner),
   ).pipe(Effect.map((row) => ({ id: row.id })));
+
+export const setTaskLocked = (
+  id: string,
+  expectedVersion: number,
+  locked: boolean,
+  owner: string,
+) =>
+  casWrite(
+    lockQuery({ id, owner, expectedVersion, locked: locked ? 1 : 0 }).pipe(Effect.orDie),
+    explainVersionMiss(id, owner),
+  ).pipe(Effect.map(toTask));

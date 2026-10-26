@@ -70,8 +70,21 @@ if (lockedTask) {
   if (Exit.isFailure(locked)) console.log(JSON.stringify(locked.cause).slice(0, 300));
 }
 
+// Lock is a CAS write; a locked row refuses toggle; unlock restores it.
+const locked = await run((client) =>
+  client.SetTaskLocked({ id: created.id, expectedVersion: toggled.version, locked: true }),
+);
+const refused = await run((client) =>
+  client.ToggleTask({ id: created.id, expectedVersion: locked.version }).pipe(Effect.exit),
+);
+const unlocked = await run((client) =>
+  client.SetTaskLocked({ id: created.id, expectedVersion: locked.version, locked: false }),
+);
+console.log("lock:", locked.locked, "refused while locked:", Exit.isFailure(refused), "unlock:", !unlocked.locked);
+if (!locked.locked || !Exit.isFailure(refused) || unlocked.locked) process.exit(1);
+
 await run((client) =>
-  client.DeleteTask({ id: created.id, expectedVersion: toggled.version }),
+  client.DeleteTask({ id: created.id, expectedVersion: unlocked.version }),
 );
 const after = await run((client) => client.ListTasks({}));
 console.log("after delete:", after.total);

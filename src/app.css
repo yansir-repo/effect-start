@@ -406,8 +406,8 @@ select[aria-invalid="true"] {
   overflow: hidden;
 }
 
-.sheet[data-updating] .tasks,
-.sheet[data-updating] .table {
+.sheet[data-switching] .tasks,
+.sheet[data-switching] .table {
   opacity: 0.6;
   transition: opacity 200ms 150ms;
 }
@@ -621,8 +621,18 @@ select[aria-invalid="true"] {
 }
 
 .task:hover .task-actions .icon-button,
-.task-actions .icon-button:focus-visible {
+.task-actions .icon-button:focus-visible,
+.task-actions .icon-button[data-active] {
   opacity: 1;
+}
+
+.icon-button[data-active] {
+  color: var(--text);
+  background: var(--surface-sunken);
+}
+
+.task[data-locked] .check {
+  border-style: dashed;
 }
 
 @media (hover: none) {

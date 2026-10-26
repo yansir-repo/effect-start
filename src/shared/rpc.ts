@@ -3,10 +3,12 @@ import { Rpc, RpcGroup } from "effect/rpc";
 import {
   CreateTaskCommand,
   DeleteTaskInput,
+  SetTaskLockedInput,
   Task,
   TaskError,
   TaskFilter,
   TaskPage,
+  TaskVersionError,
   ToggleTaskInput,
 } from "./tasks.ts";
 
@@ -33,4 +35,16 @@ export const DeleteTask = Rpc.make("DeleteTask", {
   error: TaskError,
 });
 
-export const TasksRpcs = RpcGroup.make(ListTasks, CreateTask, ToggleTask, DeleteTask);
+export const SetTaskLocked = Rpc.make("SetTaskLocked", {
+  payload: SetTaskLockedInput,
+  success: Task,
+  error: TaskVersionError,
+});
+
+export const TasksRpcs = RpcGroup.make(
+  ListTasks,
+  CreateTask,
+  ToggleTask,
+  DeleteTask,
+  SetTaskLocked,
+);

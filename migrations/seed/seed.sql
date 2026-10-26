@@ -1,6 +1,6 @@
 -- Local demo data. `db:migrate` never runs this; `db:seed` does.
--- `seed-locked` is the deterministic server-side failure used by the optimistic
--- rollback E2E: toggling it returns a TaskError and the UI must return to `done=0`.
+-- `seed-locked` is a locked demo row: `pnpm smoke` checks that toggling it is
+-- refused with TaskLocked, and the E2E checks it is server-rendered.
 -- Rows belong to `dev@local`, the identity local `cf dev` resolves to.
 INSERT OR IGNORE INTO tasks (id, owner, title, due, priority, done, locked, created_at) VALUES
   ('seed-normal', 'dev@local', 'Read the README', '2026-12-31T00:00:00.000Z', 'medium', 0, 0, '2026-01-01T00:00:00.000Z'),

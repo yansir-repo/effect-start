@@ -2,7 +2,12 @@ import { Context, Effect, Layer } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { AsyncResult, Atom, AtomRpc } from "effect/reactivity";
 import { RpcClient, RpcSerialization } from "effect/rpc";
-import { insertIntoPage, removeFromPage, togglePage } from "../shared/optimistic.ts";
+import {
+  insertIntoPage,
+  removeFromPage,
+  setLockedInPage,
+  togglePage,
+} from "../shared/optimistic.ts";
 import { TasksRpcs } from "../shared/rpc.ts";
 import {
   resolveQuery,
@@ -61,10 +66,18 @@ export const filterAtom = Atom.make<TaskFilter>({}).pipe(Atom.keepAlive);
  */
 export const seedAtom = Atom.make<TaskPage | undefined>(undefined).pipe(Atom.keepAlive);
 
+/** A page together with the filter it answers. */
+export interface Loaded {
+  readonly filter: TaskFilter;
+  readonly page: TaskPage;
+}
+
 /**
  * The cache: one page, the answer to `filterAtom`. Refreshing it refetches, so
  * it is the source `Atom.optimistic` expects: after a successful write the
  * optimistic layer refreshes it and shows the server's page when it lands.
+ * Carrying the filter lets the board tell "refreshing the same page" apart
+ * from "showing an older filter's page while the new one loads".
  */
 export const pageAtom = Api.runtime
   .atom((get) => {
@@ -72,11 +85,25 @@ export const pageAtom = Api.runtime
     const seed = get.once(seedAtom);
     if (seed !== undefined) {
       get.set(seedAtom, undefined);
-      return Effect.succeed(seed);
+      return Effect.succeed<Loaded>({ filter, page: seed });
     }
-    return Effect.flatMap(Api, (client) => client("ListTasks", filter));
+    return Effect.map(
+      Effect.flatMap(Api, (client) => client("ListTasks", filter)),
+      (page): Loaded => ({ filter, page }),
+    );
   })
   .pipe(Atom.keepAlive);
+
+/** Same query, after defaults: what makes two filters ask for the same page. */
+export const sameQuery = (a: TaskFilter, b: TaskFilter): boolean => {
+  const x = resolveQuery(a);
+  const y = resolveQuery(b);
+  return x.status === y.status && x.q === y.q && x.page === y.page && x.pageSize === y.pageSize;
+};
+
+const onPage =
+  (f: (page: TaskPage) => TaskPage) =>
+  (loaded: Loaded): Loaded => ({ ...loaded, page: f(loaded.page) });
 
 /** What the board renders: the cache plus in-flight writes, rolled back on failure. */
 export const optimisticPage = pageAtom.pipe(Atom.optimistic);
@@ -111,8 +138,9 @@ const provisional = (request: CreateTaskRequest): Task => ({
 export const createTask = optimisticPage.pipe(
   Atom.optimisticFn({
     reducer: (current, request: CreateTaskRequest) =>
-      AsyncResult.map(current, (page) =>
-        insertIntoPage(page, provisional(request), resolveQuery(request.filter)),
+      AsyncResult.map(
+        current,
+        onPage((page) => insertIntoPage(page, provisional(request), resolveQuery(request.filter))),
       ),
     fn: call((client, request: CreateTaskRequest) =>
       client("CreateTask", { input: request.input, commandId: request.commandId }),
@@ -128,7 +156,7 @@ export const toggleTask = Atom.family((id: string) =>
   optimisticPage.pipe(
     Atom.optimisticFn({
       reducer: (current, expectedVersion: number) =>
-        AsyncResult.map(current, (page) => togglePage(page, id)),
+        AsyncResult.map(current, onPage((page) => togglePage(page, id))),
       fn: call((client, expectedVersion: number) =>
         client("ToggleTask", { id, expectedVersion }),
       ),
@@ -140,9 +168,21 @@ export const deleteTask = Atom.family((id: string) =>
   optimisticPage.pipe(
     Atom.optimisticFn({
       reducer: (current, expectedVersion: number) =>
-        AsyncResult.map(current, (page) => removeFromPage(page, id)),
+        AsyncResult.map(current, onPage((page) => removeFromPage(page, id))),
       fn: call((client, expectedVersion: number) =>
         client("DeleteTask", { id, expectedVersion }),
+      ),
+    }),
+  ),
+);
+
+export const setTaskLocked = Atom.family((id: string) =>
+  optimisticPage.pipe(
+    Atom.optimisticFn({
+      reducer: (current, request: { readonly expectedVersion: number; readonly locked: boolean }) =>
+        AsyncResult.map(current, onPage((page) => setLockedInPage(page, id, request.locked))),
+      fn: call((client, request: { readonly expectedVersion: number; readonly locked: boolean }) =>
+        client("SetTaskLocked", { id, ...request }),
       ),
     }),
   ),
