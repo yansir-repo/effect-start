@@ -358,7 +358,42 @@ await eventually(
   async () => (await page.locator('[data-testid="task-title"]').count()) === initialTotal,
   "clearing the search restores the full page",
 );
-console.log("PASS search: URL-driven filter + Pacer debounce");
+console.log("PASS search: URL-driven filter + debounced commit");
+
+// 9b. Back after two searches stays on the first one: a URL change is the
+// filter state, so the text box follows it and never navigates it back.
+const search = page.locator('[data-testid="search"]');
+await search.fill("Locked");
+await page.waitForURL((url) => url.searchParams.get("q") === "Locked", { timeout: 5_000 });
+await search.fill("seed");
+await page.waitForURL((url) => url.searchParams.get("q") === "seed", { timeout: 5_000 });
+await page.goBack();
+await eventually(
+  async () =>
+    new URL(page.url()).searchParams.get("q") === "Locked" &&
+    (await search.inputValue()) === "Locked",
+  "Back shows the previous search in the URL and the text box",
+);
+// Back is settled only when its page has rendered; the URL must still hold
+// after that (a value-reconciling debounce would navigate forward again).
+await eventually(async () => {
+  const titles = await page.locator('[data-testid="task-title"]').allInnerTexts();
+  return titles.length >= 1 && titles.every((text) => /locked/i.test(text));
+}, "the Back page renders the first search's rows");
+await page.goForward();
+await eventually(
+  async () =>
+    new URL(page.url()).searchParams.get("q") === "seed" && (await search.inputValue()) === "seed",
+  "Forward restores the second search",
+);
+await page.goBack();
+await page.goBack();
+await eventually(
+  async () => !new URL(page.url()).searchParams.has("q") && (await search.inputValue()) === "",
+  "Back to the unfiltered page clears the text box",
+);
+assert.equal(new URL(page.url()).searchParams.get("q"), null, "Back is not undone");
+console.log("PASS search history: Back/Forward own the text box");
 
 // 10. Server-side pagination through the URL.
 await page.goto(`${base}/?pageSize=1&page=2`, { waitUntil: "networkidle" });

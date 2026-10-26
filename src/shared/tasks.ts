@@ -90,10 +90,13 @@ export const SetTaskLockedInput = Schema.Struct({
 });
 export type SetTaskLockedInput = typeof SetTaskLockedInput.Type;
 
+/** The search text as the filter carries it: decoding trims it. */
+export const SearchText = TrimmedText(Schema.String.check(Schema.isMaxLength(120)));
+
 /** URL/filter state; every field is optional so `validateSearch` can hand it through. */
 export const TaskFilter = Schema.Struct({
   status: Schema.optional(TaskStatus),
-  q: Schema.optional(TrimmedText(Schema.String.check(Schema.isMaxLength(120)))),
+  q: Schema.optional(SearchText),
   page: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1))),
   pageSize: Schema.optional(
     Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 })),
