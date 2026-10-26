@@ -3,7 +3,6 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite-plus";
-import { D1_DATABASE_ID } from "./cloudflare.config.ts";
 
 /**
  * Server-only code must never be in the browser bundle. This is checked on the
@@ -123,14 +122,14 @@ export default defineConfig({
       // and the deploy dry-run.
       "pre-push": { command: "vp run verify", cache: false },
       ci: { dependsOn: [...JUDGMENTS], command: "vp build", cache: false },
+      // The scanner runs first: the build must be the last thing before the
+      // dry-run, because loading this config (any `vp run`) clears
+      // `.cloudflare/output` (see scripts/deploy-prod.mjs).
       verify: {
-        command: [...run(["ci", ...LOCAL_ONLY_JUDGMENTS]), "cf deploy --dry-run --prebuilt"],
-        cache: false,
-      },
-      // Workers Builds' deploy step, after `ci` built `.cloudflare/output`:
-      // migrations land before the code that needs them.
-      "deploy:prod": {
-        command: [`cf d1 migrations apply ${D1_DATABASE_ID}`, "cf deploy --prebuilt"],
+        command: [
+          ...run([...LOCAL_ONLY_JUDGMENTS, "ci"]),
+          "node scripts/deploy-prod.mjs --dry-run",
+        ],
         cache: false,
       },
     },

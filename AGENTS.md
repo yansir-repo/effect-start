@@ -52,7 +52,7 @@ Read `README.md` first; this file is the rules for changing the code.
 - No `async`/`await`, `try`/`catch`, `new Date()`, `Date.now`, `setTimeout`, or `Promise.all` in `src/`; use Effect, `Clock`, `DateTime`, and `.then` at framework boundaries.
 - No `Effect.run*` except the declared executable edge.
 - `vp run check:effect` runs the native `effect-scan` in strict mode; warnings fail. If a framework boundary needs an exception, add an `allowedAdapters` entry with an owner, a reason, and the exact rules — not a blanket ignore.
-- **Push to `main` deploys** (Cloudflare Workers Builds, configured in Cloudflare): build `vp run ci`, deploy `vp run deploy:prod` (remote D1 migrations, then `cf deploy --prebuilt`). A new migration ships with the push that needs it; never edit an applied migration.
+- **Push to `main` deploys** (Cloudflare Workers Builds, configured in Cloudflare): build `pnpm exec vp run ci`, deploy `node scripts/deploy-prod.mjs` (remote D1 migrations, then `cf deploy --prebuilt`). The deploy is deliberately not a `vp run` task: loading `vite.config.ts` instantiates the Cloudflare plugin, which clears `.cloudflare/output`; nothing may load the config between the build and the deploy. A new migration ships with the push that needs it; never edit an applied migration.
 - The `pre-push` hook is `vp run verify` (installed by `postinstall`); don't push with `--no-verify`.
 - Before pushing: `vp run verify`; CI runs `vp run ci` (no native effect-scan/dry-run) plus a local E2E job in `.github/workflows/verify.yml`.
 - **Telemetry** is `src/web/telemetry.ts` → `/api/telemetry` (capped log only). Don't put PII in a beacon; wire a real exporter at the route.

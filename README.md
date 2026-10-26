@@ -90,7 +90,7 @@ vp run check:contract             # RPC wire snapshot matches docs/rpc-contract.
 vp run check:boundaries           # source policy: Effect.run*, createServerFn, no zod, no literal colors, cn() only
 vp run check:effect               # native effect-scan, strict: 0 errors, 0 warnings (local only)
 vp run ci                         # CI gate: every judgment above except check:effect, then the build
-vp run verify                     # ci + check:effect + cf deploy --dry-run
+vp run verify                     # check:effect, then ci, then the deploy dry-run on that build
 ```
 
 **Git hooks** (installed by `postinstall` through `vp config --hooks` into `.vite-hooks/`): `pre-commit` runs `vp staged` (format + lint the staged files, fixing what it can); `pre-push` is `vp run verify`: every CI judgment, the build (with its client-bundle boundary check), **the strict effect-scan** and the deploy dry-run, so a push cannot pass what CI fails, and the scanner CI cannot install still gates every push. `git push --no-verify` skips it; nothing remote catches that. Opt out per clone with `git config vp.hooks.disabled true`.
@@ -130,9 +130,9 @@ The E2E never waits for a duration: an RPC gate holds each response until the sc
 |        | Command                                                                                                 |
 | ------ | ------------------------------------------------------------------------------------------------------- |
 | Build  | `pnpm exec vp run ci` — every judgment, then `vp build` (writes `.cloudflare/output`)                   |
-| Deploy | `pnpm exec vp run deploy:prod` — `cf d1 migrations apply <D1 id>` (remote), then `cf deploy --prebuilt` |
+| Deploy | `node scripts/deploy-prod.mjs` — `cf d1 migrations apply <D1 id>` (remote), then `cf deploy --prebuilt` |
 
-A failing gate or migration stops the build before anything is deployed; migrations always land before the code that needs them. `--prebuilt` ships exactly the output the gate built. Node comes from `.node-version` (also used by the GitHub Actions job). The native `effect-scan` is not installable on the build machine, so `vp run check:effect` stays a local pre-push gate (`vp run verify`).
+The deploy step is a plain node script, not a `vp run` task: instantiating the Cloudflare Vite plugin clears `.cloudflare/output`, and every `vp run` loads `vite.config.ts`, so a deploy started through `vp run` deleted the build it was meant to ship. Nothing may load the Vite config between the build and `cf deploy --prebuilt`. A failing gate or migration stops the build before anything is deployed; migrations always land before the code that needs them. `--prebuilt` ships exactly the output the gate built. Node comes from `.node-version` (also used by the GitHub Actions job). The native `effect-scan` is not installable on the build machine, so `vp run check:effect` stays a local pre-push gate (`vp run verify`).
 
 Watch builds:
 
@@ -141,7 +141,7 @@ cf builds list --external-script-id 748526313e5342019721c1c6161d77a5
 cf builds logs get <build-uuid>
 ```
 
-A manual local deploy (`vp run verify && vp run deploy:prod`) is still possible; Workers Builds deploys the pushed commit, a local deploy deploys your working tree.
+A manual local deploy (`vp run verify && node scripts/deploy-prod.mjs`) is still possible; Workers Builds deploys the pushed commit, a local deploy deploys your working tree.
 
 ## Contract snapshot
 
@@ -205,18 +205,18 @@ scripts/                   db-local, access-env, RPC smoke, Playwright E2E, effe
 
 ## Deploy
 
-This checkout is wired to the deployed D1 database `effect-start-db` (`8b8dca0b-4c6d-4b47-b4b7-be41ff5da3bb`, APAC), used by <https://effect-start.yansir.workers.dev>. The id lives once, as `D1_DATABASE_ID` in `cloudflare.config.ts`; the binding, `scripts/db-local.mjs` and the `deploy:prod` task import it.
+This checkout is wired to the deployed D1 database `effect-start-db` (`8b8dca0b-4c6d-4b47-b4b7-be41ff5da3bb`, APAC), used by <https://effect-start.yansir.workers.dev>. The id lives once, as `D1_DATABASE_ID` in `cloudflare.config.ts`; the binding, `scripts/db-local.mjs` and `scripts/deploy-prod.mjs` import it.
 
 For a fresh account:
 
 ```bash
 cf d1 create effect-start-db
 # put the returned id in D1_DATABASE_ID (cloudflare.config.ts)
-vp run verify                                 # gate + build
-vp run deploy:prod                            # remote migrations, then cf deploy --prebuilt
+vp run verify                                 # gate + build + dry-run
+node scripts/deploy-prod.mjs                  # remote migrations, then cf deploy --prebuilt
 ```
 
-`deploy:prod` uploads exactly what the last build wrote (`--prebuilt`), so run it after `vp run verify` (or `vp run ci`).
+`scripts/deploy-prod.mjs` uploads exactly what the last build wrote (`--prebuilt`), so run it right after `vp run verify` (or `vp run ci`), with no `vp run` in between.
 
 ### Cloudflare Access
 
