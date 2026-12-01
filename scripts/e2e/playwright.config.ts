@@ -21,6 +21,9 @@ export default defineConfig({
   outputDir: "../../test-results/e2e",
   globalSetup: "./global-setup.ts",
   fullyParallel: true,
+  // Every test owns its rows, and against a deployed target most time is
+  // network: CI runs 8 at once (the deploy job's E2E is on its critical path).
+  workers: process.env.CI ? 8 : undefined,
   forbidOnly: Boolean(process.env.CI),
   retries: 1,
   failOnFlakyTests: true,
@@ -33,9 +36,9 @@ export default defineConfig({
     extraHTTPHeaders: access,
     trace: "retain-on-failure",
   },
-  // Every engine a user may bring: Chrome (the system browser), Firefox and
-  // WebKit (Safari's engine; Playwright's builds: `playwright install firefox
-  // webkit`). The same suite runs in each.
+  // The engines our users bring: Chrome (the system browser; Chromium-based
+  // browsers) and WebKit (Safari, and every browser on iOS; Playwright's build:
+  // `playwright install webkit`). No user runs Firefox, so it is not gated.
   projects: [
     {
       name: "chrome",
@@ -47,7 +50,6 @@ export default defineConfig({
           : { channel: "chrome" }),
       },
     },
-    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
     { name: "webkit", use: { ...devices["Desktop Safari"] } },
   ],
 });

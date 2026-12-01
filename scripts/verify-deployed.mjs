@@ -23,7 +23,7 @@ if (!Object.hasOwn(TARGETS, target ?? "")) {
 }
 const base = TARGETS[target].url;
 const headers = accessHeaders(base);
-const ATTEMPTS = 30; // × 10 s: the propagation window this waits out
+const ATTEMPTS = 150; // × 2 s: the propagation window this waits out (5 min)
 const SAMPLES = 5; // requests per file per attempt: edges are picked per request
 
 const status = (url) =>
@@ -44,13 +44,14 @@ const attempt = async () => {
     ...new Set([...html.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((m) => m[1])),
   ];
   if (files.length === 0) return "the document references no /assets/ files";
-  for (const file of files) {
-    for (let sample = 0; sample < SAMPLES; sample += 1) {
-      const code = await status(`${base}${file}`);
-      if (code !== 200) return `${file} answered ${code}`;
-    }
-  }
-  return { files: files.length };
+  // Every sample at once: one round trip per attempt, not one per request.
+  const codes = await Promise.all(
+    files.flatMap((file) =>
+      Array.from({ length: SAMPLES }, () => status(`${base}${file}`).then((code) => [file, code])),
+    ),
+  );
+  const missing = codes.find(([, code]) => code !== 200);
+  return missing === undefined ? { files: files.length } : `${missing[0]} answered ${missing[1]}`;
 };
 
 for (let tries = 1; tries <= ATTEMPTS; tries += 1) {
@@ -62,7 +63,7 @@ for (let tries = 1; tries <= ATTEMPTS; tries += 1) {
     process.exit(0);
   }
   console.log(`verify-deployed: ${target} not settled (${result}); retry ${tries}/${ATTEMPTS}`);
-  await sleep(10_000);
+  await sleep(2_000);
 }
 console.error(`verify-deployed: ${target} did not settle within the propagation window`);
 process.exit(1);

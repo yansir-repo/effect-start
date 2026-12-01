@@ -20,9 +20,12 @@ export const root = path.resolve(import.meta.dirname, "..");
 /**
  * The Build Output the Cloudflare Vite plugin writes (`v1` since plugin
  * 2.0.0-rc.0): the root `cf deploy --prebuilt` reads, and the one Worker in it.
- * The one place this layout is named.
+ * The one place this layout is named. `EFFECT_START_OUTPUT` points at a
+ * snapshot of it instead: the deploy job copies the build aside, so checks
+ * that load vite.config.ts (which clears `.cloudflare/output`) can run while
+ * the snapshot is deployed.
  */
-export const outputRoot = path.join(root, ".cloudflare/output");
+export const outputRoot = process.env.EFFECT_START_OUTPUT ?? path.join(root, ".cloudflare/output");
 export const WORKER_IN_OUTPUT = "v1/workers/default";
 export const output = path.join(outputRoot, WORKER_IN_OUTPUT);
 

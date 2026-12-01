@@ -85,7 +85,13 @@ try {
   run("pnpm", ["exec", "vp", "build"], { cwd: tree });
   run("node", ["scripts/worker-smoke.mjs"], {
     cwd: tree,
-    env: { ...process.env, EFFECT_START_MIGRATIONS_DIR: path.join(root, "migrations") },
+    // The previous release's own build, never this commit's snapshot.
+    env: Object.fromEntries(
+      Object.entries({
+        ...process.env,
+        EFFECT_START_MIGRATIONS_DIR: path.join(root, "migrations"),
+      }).filter(([key]) => key !== "EFFECT_START_OUTPUT"),
+    ),
   });
   console.log(`check-skew: ${base.slice(0, 7)} passes its smoke on this commit's schema`);
 } catch (error) {
