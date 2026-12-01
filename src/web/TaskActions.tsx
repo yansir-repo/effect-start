@@ -1,6 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Exit, Option } from "effect";
-import { AsyncResult } from "effect/reactivity";
+import { Exit } from "effect";
 import { LockIcon, LockOpenIcon, Trash2Icon } from "lucide-react";
 import {
   AlertDialog,
@@ -19,7 +18,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Toggle } from "@/components/ui/toggle";
 import { css, cx } from "styled-system/css";
 import { newestTask, sameShown, type Task, type TaskPage } from "../shared/tasks.ts";
-import { deleteTask, setTaskLocked, toggleTask } from "./api.ts";
+import { deleteTask, rowWriteState, setTaskLocked, toggleTask } from "./api.ts";
 
 /**
  * Every write goes through one tracker, keyed by its subject (a task id, or
@@ -60,8 +59,8 @@ export interface TaskActions {
  * The row actions, shared by the list and the table.
  *
  * `task` is what the row shows (optimistic). The server's row is the newest
- * snapshot this client has: the page's row (`confirmed`) or the row a toggle or
- * lock write returned, whichever has the higher version; versions are
+ * snapshot this client has: the page's row (`confirmed`) or a row one of its
+ * writes returned (`rowWriteState`), whichever has the higher version; versions are
  * server-authored and increase with every write. Writes carry its version.
  * The row is writable once its last write has returned and what it shows is
  * that row's state; it does not wait for the page refetch. While a write is in
@@ -73,23 +72,11 @@ export function useTaskActions(task: Task, confirmed: Task | undefined, track: T
   const toggle = useAtomSet(toggleTask(task.id), { mode: "promiseExit" });
   const remove = useAtomSet(deleteTask(task.id), { mode: "promiseExit" });
   const lock = useAtomSet(setTaskLocked(task.id), { mode: "promiseExit" });
-  const toggled = useAtomValue(toggleTask(task.id));
-  const deleting = useAtomValue(deleteTask(task.id)).waiting;
-  const locked = useAtomValue(setTaskLocked(task.id));
+  const writes = useAtomValue(rowWriteState(task.id));
   const provisional = task.id.startsWith("tmp:");
-  const known = newestTask([
-    confirmed,
-    Option.getOrUndefined(AsyncResult.value(toggled)),
-    Option.getOrUndefined(AsyncResult.value(locked)),
-  ]);
+  const known = newestTask([confirmed, ...writes.returned]);
   const server =
-    !toggled.waiting &&
-    !deleting &&
-    !locked.waiting &&
-    known !== undefined &&
-    sameShown(task, known)
-      ? known
-      : undefined;
+    !writes.inFlight && known !== undefined && sameShown(task, known) ? known : undefined;
 
   return {
     provisional,
