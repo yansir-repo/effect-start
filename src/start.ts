@@ -2,7 +2,16 @@ import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/r
 import { Exit } from "effect";
 import { authenticate } from "./app/server/runtime.ts";
 
-const withSecurityHeaders = (request: Request, response: Response): Response => {
+/**
+ * A fresh CSP nonce per request: 128 random bits, base64. The router stamps it
+ * on every script it renders (`ssr.nonce`, `src/router.tsx`), and the root's
+ * own inline scripts carry it (`__root.tsx`), so `script-src` needs no
+ * `'unsafe-inline'`.
+ */
+const freshNonce = (): string =>
+  btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+
+const withSecurityHeaders = (request: Request, response: Response, nonce: string): Response => {
   const headers = new Headers(response.headers);
   if (!headers.has("cache-control")) {
     headers.set("cache-control", "private, no-store");
@@ -16,7 +25,9 @@ const withSecurityHeaders = (request: Request, response: Response): Response => 
   headers.set(
     "content-security-policy",
     https
-      ? "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'"
+      ? // style-src keeps 'unsafe-inline' for style attributes in server-rendered
+        // markup (Ark/zag parts carry `style="…"`); scripts are nonce-only.
+        `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'`
       : "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
   );
   if (https) {
@@ -35,13 +46,14 @@ const withSecurityHeaders = (request: Request, response: Response): Response => 
  * login; this gate is the defense-in-depth for direct requests, and it hands
  * the verified user to everything downstream.
  */
-const securityHeaders = createMiddleware({ type: "request" }).server(({ next, request }) =>
-  Promise.resolve(next()).then((result) =>
+const securityHeaders = createMiddleware({ type: "request" }).server(({ next, request }) => {
+  const nonce = freshNonce();
+  return Promise.resolve(next({ context: { nonce } })).then((result) =>
     result instanceof Response
-      ? withSecurityHeaders(request, result)
-      : { ...result, response: withSecurityHeaders(request, result.response) },
-  ),
-);
+      ? withSecurityHeaders(request, result, nonce)
+      : { ...result, response: withSecurityHeaders(request, result.response, nonce) },
+  );
+});
 
 const logRequest = createMiddleware({ type: "request" }).server(({ next, request }) => {
   console.log(`${request.method} ${new URL(request.url).pathname}`);
