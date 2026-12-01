@@ -1,7 +1,7 @@
 import {
   flexRender,
-  getCoreRowModel,
-  useReactTable,
+  tableFeatures,
+  useTable,
   type ColumnDef,
   type Row,
 } from "@tanstack/react-table";
@@ -33,7 +33,15 @@ function ActionsCell({ task }: { readonly task: Task }) {
   return actions === undefined ? null : <TaskRowActions task={task} actions={actions} />;
 }
 
-const columns: ColumnDef<Task>[] = [
+/**
+ * The table's features: none beyond the core (rows, headers, cells). Sorting,
+ * filtering and pagination are the server's (`listTasks`), so the table ships
+ * no code for them.
+ */
+const features = tableFeatures({});
+type Features = typeof features;
+
+const columns: ColumnDef<Features, Task>[] = [
   {
     id: "done",
     header: () => <span className={css({ srOnly: true })}>Done</span>,
@@ -110,7 +118,7 @@ function TableRow({
   confirmed,
   track,
 }: {
-  readonly row: Row<Task>;
+  readonly row: Row<Features, Task>;
   readonly index: number;
   readonly confirmed: Task | undefined;
   readonly track: Track;
@@ -125,7 +133,7 @@ function TableRow({
         aria-rowindex={index}
         data-testid={`table-task-${row.original.id}`}
       >
-        {row.getVisibleCells().map((cell) => (
+        {row.getAllCells().map((cell) => (
           <div key={cell.id} role="cell" data-col={cell.column.id}>
             {flexRender(cell.column.columnDef.cell, cell.getContext())}
           </div>
@@ -136,8 +144,8 @@ function TableRow({
 }
 
 /**
- * TanStack Table for the row model. Pagination is server-side
- * (`manualPagination`): the table only sees one page, at most `TaskFilter`'s
+ * TanStack Table for the row model. Pagination is server-side: the table
+ * only sees one page, at most `TaskFilter`'s
  * `pageSize` maximum (100) rows, so it renders every row, on the server too
  * (docs/adr/0008-table-full-ssr.md). Rows carry the same actions as the list
  * (`useTaskActions`).
@@ -147,14 +155,11 @@ export function TaskTable({
   confirmed,
   track,
 }: TaskViewProps) {
-  const table = useReactTable({
+  const table = useTable({
+    features,
     data: [...tasks],
     columns,
     getRowId: (task) => task.id,
-    getCoreRowModel: getCoreRowModel(),
-    manualPagination: true,
-    pageCount: Math.max(1, Math.ceil(total / pageSize)),
-    state: { pagination: { pageIndex: page - 1, pageSize } },
   });
   const rows = table.getRowModel().rows;
 

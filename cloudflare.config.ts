@@ -50,7 +50,7 @@ export default defineConfig(({ mode }) => {
   return {
     worker: {
       name: TARGETS.production.worker,
-      compatibilityDate: "2026-10-01",
+      compatibilityDate: "2026-11-29",
       compatibilityFlags: ["nodejs_compat"],
       entrypoint: "@tanstack/react-start/server-entry",
       // Traces are head-sampled (deployed 10%, development every request);
