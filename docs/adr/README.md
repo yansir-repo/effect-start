@@ -7,11 +7,13 @@ Every ADR has: **Status**, **Trigger** (the failure that forced the decision), *
 | ADR | Pins |
 | --- | --- |
 | [0001 Per-request RPC runtime](0001-per-request-rpc-runtime.md) | One request's RPC fibers and D1 binding never serve another request |
-| [0002 `/table` is data-only SSR](0002-table-data-only-ssr.md) | Loader on the server, virtualized table on the client |
+| [0002 `/table` is data-only SSR](0002-table-data-only-ssr.md) | Superseded by 0008 |
 | [0003 Provenance CSRF](0003-provenance-csrf.md) | `Sec-Fetch-Site` / `Origin` / `Referer`, not a cookie token |
 | [0004 Window-count pagination](0004-window-count-pagination.md) | Rows and total come from one statement |
 | [0005 Panda CSS + Ark UI](0005-panda-css-ark-ui.md) | Only tokens compile; part names come from Ark's anatomy |
 | [0006 Effect spans as log lines](0006-effect-spans-as-log-lines.md) | One telemetry list; Effect spans are logged, not bridged to platform spans |
+| [0007 First-load budget](0007-first-load-budget.md) | A route loads only its view; theme is a segment group; assets are immutable |
+| [0008 `/table` is fully server-rendered](0008-table-full-ssr.md) | Pages are bounded, so the table renders every row, on the server too |
 
 ## Generated (do not edit)
 

@@ -1,10 +1,6 @@
 import { expect, test } from "./fixtures.ts";
 
-test("table: TanStack Table + Virtual rows carry the list's actions", async ({
-  page,
-  rows,
-  ready,
-}) => {
+test("table: TanStack Table rows carry the list's actions", async ({ page, rows, ready }) => {
   const open = await rows.create("open");
   const locked = await rows.create("locked", { locked: true });
   await ready(`/table?q=${encodeURIComponent(rows.tag)}&pageSize=50`);

@@ -24,79 +24,20 @@
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { RpcClient, RpcSerialization } from "effect/rpc";
-import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { TasksRpcs } from "../src/shared/rpc.ts";
+import { bootBuiltWorker, output } from "./built-worker.mjs";
 
-const root = path.resolve(import.meta.dirname, "..");
-const output = path.join(root, ".cloudflare/output/v0/workers/default");
-if (!fs.existsSync(path.join(output, "worker.config.json"))) {
-  console.error("worker-smoke: no build output; run `vp build` first.");
-  process.exit(1);
-}
-const config = JSON.parse(fs.readFileSync(path.join(output, "worker.config.json"), "utf8"));
-
-const persist = fs.mkdtempSync(path.join(os.tmpdir(), "effect-start-smoke-"));
 const BASE = "http://localhost";
 
-const textBindings = Object.fromEntries(
-  Object.entries(config.env)
-    .filter(([, binding]) => binding.type === "text")
-    .map(([name, binding]) => [name, binding.value]),
-);
-
-/**
- * Every module of the bundle, main module first: workerd resolves imports only
- * among the modules it is given, and the build splits the Worker into chunks.
- */
-const bundle = path.join(output, "bundle");
-const main = path.join(bundle, config.manifest.mainModule);
-const modules = [
-  main,
-  ...fs
-    .readdirSync(bundle, { recursive: true, encoding: "utf8" })
-    .map((file) => path.join(bundle, file))
-    .filter((file) => file.endsWith(".js") && file !== main),
-].map((file) => ({ type: "ESModule", path: file }));
-
-// Miniflare 5 takes the new options shape; the v4 shape converts losslessly
-// (the Cloudflare Vite plugin does the same).
-const mf = new Miniflare(
-  convertV4MiniflareOptions({
-    modules,
-    modulesRoot: bundle,
-    compatibilityDate: config.compatibilityDate,
-    compatibilityFlags: config.compatibilityFlags,
-    bindings: { ...textBindings, DEV_AUTH: "1" },
-    d1Databases: { DB: config.env.DB.id },
-    d1Persist: persist,
-  }),
-);
-
-const stop = () => mf.dispose().finally(() => fs.rmSync(persist, { recursive: true, force: true }));
+// The artifact under workerd, every migration applied to a fresh D1.
+const { mf, db, dispose: stop } = await bootBuiltWorker({ caller: "worker-smoke" });
 
 const smoke = async () => {
-  // Every migration, in order, then the demo row the development user owns.
-  const db = await mf.getD1Database("DB");
-  const migrations = path.join(root, "migrations");
-  for (const file of fs
-    .readdirSync(migrations)
-    .filter((name) => name.endsWith(".sql"))
-    .sort()) {
-    const statements = fs
-      .readFileSync(path.join(migrations, file), "utf8")
-      .split("\n")
-      .filter((line) => !line.trimStart().startsWith("--"))
-      .join("\n")
-      .split(";")
-      .map((statement) => statement.trim())
-      .filter((statement) => statement !== "");
-    for (const statement of statements) await db.prepare(statement).run();
-  }
+  // The demo row the development user owns.
   await db
     .prepare(
       `INSERT INTO tasks (id, owner, title, due, priority, done, locked, version, created_at)
@@ -173,10 +114,15 @@ const smoke = async () => {
   });
   assert.equal(crossSite.status, 403, "cross-site write is refused");
 
-  // 5. The CSV server route and the selective-SSR table route.
+  // 5. The CSV server route, and the table route server-rendered with its rows.
   const csv = await (await fetchWorker("/api/export")).text();
   assert.match(csv, /^id,title,due,priority,done,locked,createdAt\nsmoke-seed,Smoke seed,/);
-  assert.equal((await fetchWorker("/table")).status, 200, "GET /table answers 200");
+  const table = await fetchWorker("/table");
+  assert.equal(table.status, 200, "GET /table answers 200");
+  assert.ok(
+    (await table.text()).includes('data-testid="table-task-smoke-seed"'),
+    "SSR renders the table row",
+  );
 
   console.log(
     JSON.stringify({

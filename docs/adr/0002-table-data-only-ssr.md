@@ -1,6 +1,6 @@
 # ADR 0002 — `/table` is `ssr: "data-only"`
 
-Status: accepted (since `53412ad`)
+Status: superseded by [ADR 0008](0008-table-full-ssr.md) (its removal condition holds: pages are bounded to 100 rows); accepted since `53412ad`
 Trigger: TanStack Virtual renders from a measured viewport, which the server does not have.
 Rule: [AGENTS.md › Boundaries](../../AGENTS.md) · code: `src/routes/table.tsx`, `src/web/TaskTable.tsx`
 

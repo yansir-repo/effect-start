@@ -1,0 +1,139 @@
+/**
+ * The built Worker under a local workerd (Miniflare): the exact
+ * `.cloudflare/output` that `scripts/deploy-prod.mjs` uploads, with a fresh D1
+ * (every migration applied) in a temporary directory that `dispose` removes.
+ * Shared by `worker-smoke.mjs` (Worker only, `dispatchFetch`) and
+ * `perf-lab.mjs` (with the static assets served as the platform serves them,
+ * `_headers` included).
+ *
+ * The artifact's `DEV_AUTH` binding is "0"; it is overridden to "1" so a
+ * localhost request is the development user (`requireUser` still checks the
+ * hostname). Cloudflare Access needs a real team and is not simulated.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { convertV4MiniflareOptions, Miniflare, NoOpLog } from "miniflare";
+
+export const root = path.resolve(import.meta.dirname, "..");
+export const output = path.join(root, ".cloudflare/output/v0/workers/default");
+
+/** The build's Worker config; exits when there is no build. */
+export const builtConfig = (caller) => {
+  const file = path.join(output, "worker.config.json");
+  if (!fs.existsSync(file)) {
+    console.error(`${caller}: no build output; run \`vp build\` first.`);
+    process.exit(1);
+  }
+  return JSON.parse(fs.readFileSync(file, "utf8"));
+};
+
+/** The statements of one SQL file: comment lines dropped, split on `;`. */
+const statements = (file) =>
+  fs
+    .readFileSync(file, "utf8")
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("--"))
+    .join("\n")
+    .split(";")
+    .map((statement) => statement.trim())
+    .filter((statement) => statement !== "");
+
+/** Run every statement of the given SQL files, in order. */
+export const runSql = async (db, files) => {
+  for (const file of files)
+    for (const statement of statements(file)) await db.prepare(statement).run();
+};
+
+/** Every migration, in order (`migrations/*.sql`; never the seed). */
+export const migrationFiles = () => {
+  const dir = path.join(root, "migrations");
+  return fs
+    .readdirSync(dir)
+    .filter((name) => name.endsWith(".sql"))
+    .sort()
+    .map((name) => path.join(dir, name));
+};
+
+export const bootBuiltWorker = async ({ caller, assets = false, quiet = false }) => {
+  const config = builtConfig(caller);
+  const bundle = path.join(output, "bundle");
+  const main = path.join(bundle, config.manifest.mainModule);
+  // Every module of the bundle, main module first: workerd resolves imports
+  // only among the modules it is given, and the build splits the Worker.
+  const modules = [
+    main,
+    ...fs
+      .readdirSync(bundle, { recursive: true, encoding: "utf8" })
+      .map((file) => path.join(bundle, file))
+      .filter((file) => file.endsWith(".js") && file !== main),
+  ].map((file) => ({ type: "ESModule", path: file }));
+  const textBindings = Object.fromEntries(
+    Object.entries(config.env)
+      .filter(([, binding]) => binding.type === "text")
+      .map(([name, binding]) => [name, binding.value]),
+  );
+  const persist = fs.mkdtempSync(path.join(os.tmpdir(), `effect-start-${caller}-`));
+  // Miniflare 5 takes the new options shape; the v4 shape converts losslessly
+  // (the Cloudflare Vite plugin does the same).
+  const mf = new Miniflare({
+    ...convertV4MiniflareOptions({
+      modules,
+      modulesRoot: bundle,
+      compatibilityDate: config.compatibilityDate,
+      compatibilityFlags: config.compatibilityFlags,
+      bindings: { ...textBindings, DEV_AUTH: "1" },
+      d1Databases: { DB: config.env.DB.id },
+      d1Persist: persist,
+      ...(assets
+        ? {
+            assets: {
+              directory: path.join(output, "assets"),
+              routerConfig: { has_user_worker: true },
+            },
+          }
+        : {}),
+    }),
+    // A measurement must not pay for printing the Worker's log lines.
+    ...(quiet ? { log: new NoOpLog(), handleStructuredLogs: () => {} } : {}),
+  });
+  const dispose = () =>
+    mf.dispose().finally(() => fs.rmSync(persist, { recursive: true, force: true }));
+  // A failed boot still releases workerd and the temporary D1.
+  const db = await mf
+    .getD1Database("DB")
+    .then((db) => runSql(db, migrationFiles()).then(() => db))
+    .catch((error) => dispose().then(() => Promise.reject(error)));
+  return { mf, db, dispose };
+};
+
+/**
+ * The build's route manifest (`tsrStartManifest`, what Start preloads per
+ * route) and its page routes: every route whose own entry loads files (API
+ * routes load none). A route's first load is the union over its lineage.
+ */
+export const startRoutes = async () => {
+  const dir = path.join(output, "bundle", "assets");
+  const file = fs.readdirSync(dir).find((name) => /^_tanstack-start-manifest_v-.*\.js$/.test(name));
+  if (file === undefined) throw new Error("no Start route manifest in the Worker bundle");
+  const { tsrStartManifest } = await import(pathToFileURL(path.join(dir, file)).href);
+  const routes = tsrStartManifest().routes;
+  const parentOf = new Map(
+    Object.entries(routes).flatMap(([id, route]) =>
+      (route.children ?? []).map((child) => [child, id]),
+    ),
+  );
+  const lineage = (id) => (id === undefined ? [] : [id, ...lineage(parentOf.get(id))]);
+  const files = (id) => [
+    ...(routes[id].preloads ?? []),
+    ...(routes[id].scripts ?? []).map((script) => script.attrs?.src).filter(Boolean),
+  ];
+  const pages = Object.keys(routes).filter((id) => id !== "__root__" && files(id).length > 0);
+  /** The asset paths (`/assets/…`) the route's first load fetches. */
+  const firstLoad = (id) => [...new Set(lineage(id).flatMap(files))];
+  return { pages, firstLoad };
+};
+
+/** A built asset's path on disk, from its URL path (`/assets/x.js`). */
+export const assetFile = (urlPath) => path.join(output, "assets", urlPath);

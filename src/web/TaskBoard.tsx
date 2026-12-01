@@ -7,7 +7,6 @@ import { CircleAlertIcon, InfoIcon, Loader2Icon, PlusIcon, XIcon } from "lucide-
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -19,20 +18,15 @@ import {
   resolveQuery,
   sameQuery,
   type Priority,
-  type Task,
   type TaskFilter,
 } from "../shared/tasks.ts";
 import { createTask, optimisticPage, pageAtom } from "./api.ts";
 import { failureMessage, isStale } from "./errors.ts";
-import { formatDue, priorityLabel } from "./format.ts";
+import { priorityLabel } from "./format.ts";
 import { useHydrated } from "./hydrated.ts";
-import { PriorityLabel, TaskTitle } from "./TaskParts.tsx";
-import { TaskCheckbox, TaskRowActions, useTaskActions, type Track } from "./TaskActions.tsx";
+import type { Track, TaskView } from "./TaskActions.tsx";
 import { TaskPager, TaskToolbar } from "./TaskFilters.tsx";
-import { TaskTable } from "./TaskTable.tsx";
 import { notifyTasksChanged, subscribeTasksChanged } from "./tasks-channel.ts";
-
-export type BoardView = "list" | "table";
 
 type FormValues = typeof CreateTaskInput.Encoded;
 type SubmitValues = typeof CreateTaskInput.Type;
@@ -55,28 +49,6 @@ const dimmed = css({
   _switching: { opacity: "dim", transitionDelay: "normal" },
 });
 
-const row = css({
-  display: "grid",
-  minHeight: "16",
-  gridTemplateColumns: "auto minmax(0, 1fr) auto",
-  alignItems: "center",
-  gap: "3.5",
-  py: "2.5",
-  pr: "3",
-  pl: "4",
-  transitionProperty: "background-color",
-  transitionDuration: "normal",
-  _hover: { bg: "muted/40" },
-  "& + &": { borderTopWidth: "thin" },
-  _provisional: {
-    animation: "pulse",
-    bgGradient: "to-r",
-    gradientFrom: "transparent",
-    gradientVia: "accent",
-    gradientTo: "transparent",
-  },
-});
-
 const createForm = css({
   display: "grid",
   gridTemplateColumns: "minmax(0, 1fr) 10rem 8rem auto",
@@ -93,11 +65,11 @@ const createForm = css({
 export function TaskBoard({
   filter,
   to,
-  view,
+  view: View,
 }: {
   readonly filter: TaskFilter;
   readonly to: "/" | "/table";
-  readonly view: BoardView;
+  readonly view: TaskView;
 }) {
   const shown = useAtomValue(optimisticPage);
   const source = useAtomValue(pageAtom);
@@ -105,7 +77,6 @@ export function TaskBoard({
   const navigate = useNavigate();
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
   const [notice, setNotice] = useState<string | null>(null);
-  const listRef = useRef<HTMLUListElement>(null);
 
   const loaded = Option.getOrUndefined(AsyncResult.value(shown));
   const page = loaded?.page;
@@ -253,34 +224,7 @@ export function TaskBoard({
 
         {page !== undefined && page.tasks.length > 0 && (
           <div className={dimmed}>
-            {view === "table" ? (
-              <TaskTable
-                tasks={page.tasks}
-                total={page.total}
-                page={page.page}
-                pageSize={page.pageSize}
-                confirmed={confirmed}
-                track={track}
-              />
-            ) : (
-              <ul
-                className={css({ outline: "none" })}
-                data-testid="tasks"
-                ref={listRef}
-                tabIndex={-1}
-                aria-label="Tasks"
-              >
-                {page.tasks.map((task) => (
-                  <TaskRow
-                    key={task.id}
-                    task={task}
-                    confirmed={confirmed.get(task.id)}
-                    track={track}
-                    onDeleted={() => listRef.current?.focus()}
-                  />
-                ))}
-              </ul>
-            )}
+            <View page={page} confirmed={confirmed} track={track} />
           </div>
         )}
 
@@ -345,52 +289,6 @@ function State({
     >
       {children}
     </div>
-  );
-}
-
-function TaskRow({
-  task,
-  confirmed,
-  track,
-  onDeleted,
-}: {
-  readonly task: Task;
-  readonly confirmed: Task | undefined;
-  readonly track: Track;
-  readonly onDeleted: () => void;
-}) {
-  const actions = useTaskActions(task, confirmed, track);
-  return (
-    <li
-      className={row}
-      data-row
-      data-provisional={actions.provisional || undefined}
-      data-done={task.done || undefined}
-      data-locked={task.locked || undefined}
-      data-testid={`task-${task.id}`}
-    >
-      <TaskCheckbox task={task} actions={actions} />
-      <div className={css({ display: "grid", minWidth: "0", gap: "0.5" })}>
-        <TaskTitle task={task} className={css({ overflowWrap: "anywhere" })} testId="task-title" />
-        <span
-          className={css({
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            columnGap: "3",
-            rowGap: "1",
-            fontSize: "xs",
-            color: "muted.foreground",
-          })}
-        >
-          <PriorityLabel priority={task.priority} />
-          <span>Due {formatDue(task.due)}</span>
-          {task.locked && <Badge variant="secondary">Locked</Badge>}
-          {actions.provisional && <Badge variant="outline">Saving…</Badge>}
-        </span>
-      </div>
-      <TaskRowActions task={task} actions={actions} reveal onDeleted={onDeleted} />
-    </li>
   );
 }
 

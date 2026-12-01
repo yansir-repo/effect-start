@@ -13,11 +13,12 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import type { ReactNode } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Toggle } from "@/components/ui/toggle";
 import { css, cx } from "styled-system/css";
-import { sameTask, type Task } from "../shared/tasks.ts";
-import { deleteTask, setTaskLocked, toggleTask } from "./api.ts";
+import { newestTask, sameShown, type Task, type TaskPage } from "../shared/tasks.ts";
+import { deleteTask, rowWriteState, setTaskLocked, toggleTask } from "./api.ts";
 
 /**
  * Every write goes through one tracker, keyed by its subject (a task id, or
@@ -29,6 +30,19 @@ export type Track = <A>(
   subject: string,
   write: () => Promise<Exit.Exit<A, unknown>>,
 ) => Promise<Exit.Exit<A, unknown>>;
+
+/**
+ * What a view of the board renders from: the shown page, the server's rows to
+ * write from (`confirmed`) and the write tracker. A route chooses its view, so
+ * a view's dependencies load only with the route that renders it.
+ */
+export interface TaskViewProps {
+  readonly page: TaskPage;
+  readonly confirmed: ReadonlyMap<string, Task>;
+  readonly track: Track;
+}
+
+export type TaskView = (props: TaskViewProps) => ReactNode;
 
 export interface TaskActions {
   /** A provisional (`tmp:`) row: not on the server yet, so nothing to write. */
@@ -44,25 +58,25 @@ export interface TaskActions {
 /**
  * The row actions, shared by the list and the table.
  *
- * `task` is what the row shows (optimistic); `confirmed` is the server's row
- * from the cache. Writes carry `confirmed.version`, the only version the server
- * issued. While the two differ the row is unconfirmed (a write or its refetch
- * is in flight) and clicks are ignored rather than queued: the next CAS needs
- * the version the previous write produced. That guard is not shown, the
- * optimistic value is already on screen.
+ * `task` is what the row shows (optimistic). The server's row is the newest
+ * snapshot this client has: the page's row (`confirmed`) or a row one of its
+ * writes returned (`rowWriteState`), whichever has the higher version; versions are
+ * server-authored and increase with every write. Writes carry its version.
+ * The row is writable once its last write has returned and what it shows is
+ * that row's state; it does not wait for the page refetch. While a write is in
+ * flight, or the shown row differs from the server's, clicks are ignored rather
+ * than queued: the next CAS needs the version the previous write produced. That
+ * guard is not shown, the optimistic value is already on screen.
  */
 export function useTaskActions(task: Task, confirmed: Task | undefined, track: Track): TaskActions {
   const toggle = useAtomSet(toggleTask(task.id), { mode: "promiseExit" });
   const remove = useAtomSet(deleteTask(task.id), { mode: "promiseExit" });
   const lock = useAtomSet(setTaskLocked(task.id), { mode: "promiseExit" });
-  const toggling = useAtomValue(toggleTask(task.id)).waiting;
-  const deleting = useAtomValue(deleteTask(task.id)).waiting;
-  const locking = useAtomValue(setTaskLocked(task.id)).waiting;
+  const writes = useAtomValue(rowWriteState(task.id));
   const provisional = task.id.startsWith("tmp:");
+  const known = newestTask([confirmed, ...writes.returned]);
   const server =
-    !toggling && !deleting && !locking && confirmed !== undefined && sameTask(task, confirmed)
-      ? confirmed
-      : undefined;
+    !writes.inFlight && known !== undefined && sameShown(task, known) ? known : undefined;
 
   return {
     provisional,

@@ -9,7 +9,7 @@
  * conditions.
  */
 import { defineRecipe, defineSlotRecipe } from "@pandacss/dev";
-import { checkboxAnatomy, dialogAnatomy, menuAnatomy } from "@ark-ui/react/anatomy";
+import { checkboxAnatomy, dialogAnatomy } from "@ark-ui/react/anatomy";
 
 /** The keyboard focus ring, one definition for every control. */
 const focusRing = {
@@ -348,50 +348,5 @@ export const dialog = defineSlotRecipe({
   },
 });
 
-export const menu = defineSlotRecipe({
-  className: "menu",
-  slots: menuAnatomy.keys(),
-  base: {
-    content: {
-      zIndex: "overlay",
-      minWidth: "32",
-      overflow: "hidden",
-      borderRadius: "lg",
-      borderWidth: "thin",
-      bg: "popover",
-      color: "popover.foreground",
-      p: "1",
-      boxShadow: "md",
-      outline: "none",
-      _open: { animation: "popIn" },
-      _closed: { animation: "popOut" },
-    },
-    item: {
-      position: "relative",
-      display: "flex",
-      alignItems: "center",
-      gap: "1.5",
-      borderRadius: "md",
-      py: "1",
-      pr: "8",
-      pl: "1.5",
-      fontSize: "sm",
-      cursor: "default",
-      userSelect: "none",
-      outline: "none",
-      _highlighted: { bg: "accent", color: "accent.foreground" },
-      _disabled: { pointerEvents: "none", opacity: "disabled" },
-      _icon: { pointerEvents: "none", flexShrink: "0", width: "4", height: "4" },
-    },
-    itemIndicator: {
-      position: "absolute",
-      right: "2",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-    },
-  },
-});
-
 export const recipes = { button, toggle, badge, input, label };
-export const slotRecipes = { nativeSelect, field, alert, checkbox, dialog, menu };
+export const slotRecipes = { nativeSelect, field, alert, checkbox, dialog };

@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { AsyncResult, Atom, AtomRpc } from "effect/reactivity";
 import { RpcClient, RpcSerialization } from "effect/rpc";
@@ -11,8 +11,8 @@ import {
 import { TasksRpcs } from "../shared/rpc.ts";
 import {
   resolveQuery,
+  Task,
   type CreateTaskInput,
-  type Task,
   type TaskFilter,
   type TaskPage,
 } from "../shared/tasks.ts";
@@ -184,4 +184,32 @@ export const setTaskLocked = Atom.family((id: string) =>
       ),
     }),
   ),
+);
+
+/**
+ * Every write keyed by a row, in one list. A row's gate and its server
+ * snapshots are derived from it, so a new row write is in flight and
+ * confirming exactly like the others once it is listed here.
+ */
+const rowWrites = (id: string) => [toggleTask(id), deleteTask(id), setTaskLocked(id)] as const;
+
+export interface RowWrites {
+  /** One of the row's writes has not returned: its next CAS needs that result. */
+  readonly inFlight: boolean;
+  /** The rows the writes returned (those whose success is a `Task`): server snapshots. */
+  readonly returned: ReadonlyArray<Task>;
+}
+
+const isTask = Schema.is(Task);
+
+export const rowWriteState = Atom.family((id: string) =>
+  Atom.make((get): RowWrites => {
+    const results = rowWrites(id).map((write) => get(write));
+    return {
+      inFlight: results.some((result) => result.waiting),
+      returned: results
+        .flatMap((result) => Option.toArray(AsyncResult.value(result)))
+        .filter(isTask),
+    };
+  }),
 );

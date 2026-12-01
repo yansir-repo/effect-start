@@ -135,12 +135,13 @@ export default defineConfig({
       // build (and its client-bundle boundary check), the local-only scanner,
       // and the deploy dry-run.
       "pre-push": { command: "vp run verify", cache: false },
-      // The artifact: build it, then boot exactly that output in a local
-      // workerd and drive it (scripts/worker-smoke.mjs). Nothing between the
-      // two loads this config, which would clear the output.
+      // The artifact: build it, judge its per-route first-load JS against the
+      // budget (scripts/bundle-budget.mjs), then boot exactly that output in a
+      // local workerd and drive it (scripts/worker-smoke.mjs). Nothing between
+      // the build and the smoke loads this config, which would clear the output.
       ci: {
         dependsOn: [...JUDGMENTS],
-        command: ["vp build", "node scripts/worker-smoke.mjs"],
+        command: ["vp build", "node scripts/bundle-budget.mjs", "node scripts/worker-smoke.mjs"],
         cache: false,
       },
       "smoke:worker": { command: "node scripts/worker-smoke.mjs", cache: false },

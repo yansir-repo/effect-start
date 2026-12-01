@@ -48,10 +48,15 @@ describe("the gate", () => {
     for (const name of Object.keys(tasks)) expect(() => reach(name)).not.toThrow();
   });
 
-  it("ci runs every judgment, then builds, then smokes the build", () => {
+  it("ci runs every judgment, then builds, judges the build, then smokes it", () => {
     const ci = reach("ci");
     for (const judgment of JUDGMENTS) expect(ci.has(judgment)).toBe(true);
-    expect(commands("ci")).toEqual(["vp build", "node scripts/worker-smoke.mjs"]);
+    const steps = commands("ci");
+    expect(steps[0]).toBe("vp build");
+    expect(steps.at(-1)).toBe("node scripts/worker-smoke.mjs");
+    // Between them only scripts that read the build output: no `vp`, no deploy.
+    for (const step of steps.slice(1, -1)) expect(step).toMatch(/^node scripts\/[\w-]+\.mjs$/);
+    expect(steps).toContain("node scripts/bundle-budget.mjs");
   });
 
   it("a push judges everything CI judges, and the Effect scanner CI cannot run", () => {

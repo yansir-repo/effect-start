@@ -1,0 +1,7 @@
+# Static assets are served by the platform, not the Worker, so the response
+# middleware in src/start.ts never sees them; this file is where their headers
+# live. Vite fingerprints every file under /assets/ (a new build is a new name),
+# so a cached copy can never be stale. `private`: browser cache only, not shared
+# caches, because the app sits behind Access.
+/assets/*
+  Cache-Control: private, max-age=31536000, immutable

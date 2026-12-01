@@ -59,6 +59,31 @@ test("toggle: checked at once, kept by the refetch", async ({ page, rows, gate, 
   await expect.poll(() => rows.read(task.id).then((server) => server?.done)).toBe(true);
 });
 
+test("a row is writable again when its write returns, before the refetch", async ({
+  page,
+  rows,
+  gate,
+  ready,
+}) => {
+  const task = await rows.create("rewrite");
+  await ready(`/?q=${encodeURIComponent(rows.tag)}`);
+  gate.close();
+
+  await toggle(page, task.id).click();
+  await gate.hold("ToggleTask");
+  // The write's response carries version 2; the page still says version 1.
+  await gate.hold("ListTasks", async () => {
+    await toggle(page, task.id).click();
+    await gate.hold("ToggleTask", () => expect(toggle(page, task.id)).not.toBeChecked());
+  });
+  gate.open();
+  await expect(toggle(page, task.id)).not.toBeChecked();
+  await expect(page.getByTestId("error"), "the second write was not a conflict").toHaveCount(0);
+  await expect
+    .poll(() => rows.read(task.id).then((server) => [server?.done, server?.version]))
+    .toEqual([false, 3]);
+});
+
 test("lock/unlock: persisted; a locked row refuses toggle and delete", async ({
   page,
   rows,
