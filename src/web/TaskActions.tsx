@@ -1,5 +1,6 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Exit } from "effect";
+import { Exit, Option } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { LockIcon, LockOpenIcon, Trash2Icon } from "lucide-react";
 import {
   AlertDialog,
@@ -17,7 +18,7 @@ import type { ReactNode } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Toggle } from "@/components/ui/toggle";
 import { css, cx } from "styled-system/css";
-import { sameTask, type Task, type TaskPage } from "../shared/tasks.ts";
+import { newestTask, sameShown, type Task, type TaskPage } from "../shared/tasks.ts";
 import { deleteTask, setTaskLocked, toggleTask } from "./api.ts";
 
 /**
@@ -58,24 +59,36 @@ export interface TaskActions {
 /**
  * The row actions, shared by the list and the table.
  *
- * `task` is what the row shows (optimistic); `confirmed` is the server's row
- * from the cache. Writes carry `confirmed.version`, the only version the server
- * issued. While the two differ the row is unconfirmed (a write or its refetch
- * is in flight) and clicks are ignored rather than queued: the next CAS needs
- * the version the previous write produced. That guard is not shown, the
- * optimistic value is already on screen.
+ * `task` is what the row shows (optimistic). The server's row is the newest
+ * snapshot this client has: the page's row (`confirmed`) or the row a toggle or
+ * lock write returned, whichever has the higher version; versions are
+ * server-authored and increase with every write. Writes carry its version.
+ * The row is writable once its last write has returned and what it shows is
+ * that row's state; it does not wait for the page refetch. While a write is in
+ * flight, or the shown row differs from the server's, clicks are ignored rather
+ * than queued: the next CAS needs the version the previous write produced. That
+ * guard is not shown, the optimistic value is already on screen.
  */
 export function useTaskActions(task: Task, confirmed: Task | undefined, track: Track): TaskActions {
   const toggle = useAtomSet(toggleTask(task.id), { mode: "promiseExit" });
   const remove = useAtomSet(deleteTask(task.id), { mode: "promiseExit" });
   const lock = useAtomSet(setTaskLocked(task.id), { mode: "promiseExit" });
-  const toggling = useAtomValue(toggleTask(task.id)).waiting;
+  const toggled = useAtomValue(toggleTask(task.id));
   const deleting = useAtomValue(deleteTask(task.id)).waiting;
-  const locking = useAtomValue(setTaskLocked(task.id)).waiting;
+  const locked = useAtomValue(setTaskLocked(task.id));
   const provisional = task.id.startsWith("tmp:");
+  const known = newestTask([
+    confirmed,
+    Option.getOrUndefined(AsyncResult.value(toggled)),
+    Option.getOrUndefined(AsyncResult.value(locked)),
+  ]);
   const server =
-    !toggling && !deleting && !locking && confirmed !== undefined && sameTask(task, confirmed)
-      ? confirmed
+    !toggled.waiting &&
+    !deleting &&
+    !locked.waiting &&
+    known !== undefined &&
+    sameShown(task, known)
+      ? known
       : undefined;
 
   return {

@@ -1,4 +1,4 @@
-import { Schema, SchemaTransformation } from "effect";
+import { Schema, SchemaTransformation, Struct } from "effect";
 
 /** The three priorities, a closed set shared by the form, the RPC and D1. */
 export const Priority = Schema.Literals(["low", "medium", "high"]);
@@ -139,8 +139,26 @@ const queryEquivalence = Schema.toEquivalence(TaskQuery);
 export const sameQuery = (a: TaskFilter, b: TaskFilter): boolean =>
   queryEquivalence(resolveQuery(a), resolveQuery(b));
 
-/** Structural equality of tasks, derived from the wire schema. */
-export const sameTask = Schema.toEquivalence(Task);
+/**
+ * Equality of what a row shows: every field but `version`. Optimistic reducers
+ * never touch `version` (the server authors it), so a shown row and a server
+ * row agree on state exactly when they agree on these fields.
+ */
+export const sameShown = Schema.toEquivalence(Task.mapFields(Struct.omit(["version"])));
+
+/**
+ * The newest of several server snapshots of one row. Every write increments
+ * the row's `version` on the server, so the highest version is the latest
+ * state this client has seen, whichever response carried it.
+ */
+export const newestTask = (snapshots: ReadonlyArray<Task | undefined>): Task | undefined =>
+  snapshots.reduce<Task | undefined>(
+    (newest, next) =>
+      next === undefined || (newest !== undefined && newest.version >= next.version)
+        ? newest
+        : next,
+    undefined,
+  );
 
 /**
  * Domain failures are a closed tagged union. The client branches on `_tag`;
