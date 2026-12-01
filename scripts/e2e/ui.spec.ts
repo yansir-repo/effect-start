@@ -22,11 +22,11 @@ test("theme: dark is stored, restored before paint on reload, and stays accessib
   await ready("/");
   const light = await background();
 
-  await page.getByTestId("theme-toggle").click();
   await page.getByTestId("theme-dark").click();
   await expect.poll(theme).toBe("dark");
   await page.reload({ waitUntil: "domcontentloaded" });
   expect(await theme(), "the stored theme is applied on load").toBe("dark");
+  await expect(page.getByRole("radio", { name: "Dark" }), "the chosen segment").toBeChecked();
   expect(await background(), "dark changes the background token").not.toBe(light);
   expect(await criticalViolations(page), "dark mode").toEqual([]);
 });

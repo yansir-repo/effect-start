@@ -4,6 +4,7 @@ import { preloadTasks } from "../server/tasks-fn.ts";
 import { TaskFilter } from "../shared/tasks.ts";
 import { RoutePending } from "../web/RouteStates.tsx";
 import { TaskRoute } from "../web/TaskRoute.tsx";
+import { TaskTable } from "../web/TaskTable.tsx";
 
 const RouteError = lazyRouteComponent(() => import("../web/RouteStates.tsx"), "RouteError");
 
@@ -18,7 +19,12 @@ export const Route = createFileRoute("/table")({
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => preloadTasks(deps),
   component: () => (
-    <TaskRoute seed={Route.useLoaderData()} filter={Route.useSearch()} to="/table" view="table" />
+    <TaskRoute
+      seed={Route.useLoaderData()}
+      filter={Route.useSearch()}
+      to="/table"
+      view={TaskTable}
+    />
   ),
   pendingComponent: RoutePending,
   errorComponent: RouteError,

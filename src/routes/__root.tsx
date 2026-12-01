@@ -93,7 +93,7 @@ function RootDocument(): ReactNode {
                     "conic-gradient({colors.primary} 0 50%, {colors.foreground} 50% 100%)",
                 })}
               />
-              effect-start
+              <span className={css({ smDown: { srOnly: true } })}>effect-start</span>
             </a>
             <nav
               aria-label="View"

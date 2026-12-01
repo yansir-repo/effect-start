@@ -12,6 +12,7 @@ Every ADR has: **Status**, **Trigger** (the failure that forced the decision), *
 | [0004 Window-count pagination](0004-window-count-pagination.md) | Rows and total come from one statement |
 | [0005 Panda CSS + Ark UI](0005-panda-css-ark-ui.md) | Only tokens compile; part names come from Ark's anatomy |
 | [0006 Effect spans as log lines](0006-effect-spans-as-log-lines.md) | One telemetry list; Effect spans are logged, not bridged to platform spans |
+| [0007 First-load budget](0007-first-load-budget.md) | A route loads only its view; theme is a segment group; assets are immutable |
 
 ## Generated (do not edit)
 

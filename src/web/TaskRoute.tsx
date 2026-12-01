@@ -3,7 +3,8 @@ import { AtomRegistry } from "effect/reactivity";
 import { useEffect, useState } from "react";
 import type { TaskFilter, TaskPage } from "../shared/tasks.ts";
 import { filterAtom, seedAtom } from "./api.ts";
-import { TaskBoard, type BoardView } from "./TaskBoard.tsx";
+import type { TaskView } from "./TaskActions.tsx";
+import { TaskBoard } from "./TaskBoard.tsx";
 
 /**
  * The route → cache edge. A registry lives as long as the route instance; it
@@ -19,7 +20,7 @@ export function TaskRoute({
   readonly seed: TaskPage | undefined;
   readonly filter: TaskFilter;
   readonly to: "/" | "/table";
-  readonly view: BoardView;
+  readonly view: TaskView;
 }) {
   const [registry] = useState(() =>
     AtomRegistry.make({

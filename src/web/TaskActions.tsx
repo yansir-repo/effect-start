@@ -13,10 +13,11 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import type { ReactNode } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Toggle } from "@/components/ui/toggle";
 import { css, cx } from "styled-system/css";
-import { sameTask, type Task } from "../shared/tasks.ts";
+import { sameTask, type Task, type TaskPage } from "../shared/tasks.ts";
 import { deleteTask, setTaskLocked, toggleTask } from "./api.ts";
 
 /**
@@ -29,6 +30,19 @@ export type Track = <A>(
   subject: string,
   write: () => Promise<Exit.Exit<A, unknown>>,
 ) => Promise<Exit.Exit<A, unknown>>;
+
+/**
+ * What a view of the board renders from: the shown page, the server's rows to
+ * write from (`confirmed`) and the write tracker. A route chooses its view, so
+ * a view's dependencies load only with the route that renders it.
+ */
+export interface TaskViewProps {
+  readonly page: TaskPage;
+  readonly confirmed: ReadonlyMap<string, Task>;
+  readonly track: Track;
+}
+
+export type TaskView = (props: TaskViewProps) => ReactNode;
 
 export interface TaskActions {
   /** A provisional (`tmp:`) row: not on the server yet, so nothing to write. */

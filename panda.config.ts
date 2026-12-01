@@ -48,8 +48,11 @@ export default defineConfig({
       done: "&[data-done]",
       /** Row-scoped reveal: `data-row` marks the row whose hover shows its actions. */
       rowHover: "[data-row]:hover &",
-      /** A toggle is on when pressed (a button) or current (a link). */
-      on: "&:is([aria-pressed=true], [data-pressed], [aria-current=page])",
+      /**
+       * A toggle is on when pressed (a button), current (a link) or, for a theme
+       * option, the theme `<html data-theme>` holds (right from first paint).
+       */
+      on: "&:is([aria-pressed=true], [data-pressed], [aria-current=page], [data-theme=light] [data-theme-option=light], [data-theme=dark] [data-theme-option=dark], [data-theme=system] [data-theme-option=system])",
       /** Inside a section whose page answers another URL than the current one. */
       switching: "[data-switching] &",
       /** A `tmp:` row, not on the server yet. */

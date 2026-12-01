@@ -17,6 +17,7 @@ import {
   TaskRowActions,
   useTaskActions,
   type TaskActions,
+  type TaskViewProps,
   type Track,
 } from "./TaskActions.tsx";
 
@@ -148,20 +149,10 @@ function TableRow({
  * Rows carry the same actions as the list (`useTaskActions`).
  */
 export function TaskTable({
-  tasks,
-  total,
-  page,
-  pageSize,
+  page: { tasks, total, page, pageSize },
   confirmed,
   track,
-}: {
-  readonly tasks: ReadonlyArray<Task>;
-  readonly total: number;
-  readonly page: number;
-  readonly pageSize: number;
-  readonly confirmed: ReadonlyMap<string, Task>;
-  readonly track: Track;
-}) {
+}: TaskViewProps) {
   const table = useReactTable({
     data: [...tasks],
     columns,
