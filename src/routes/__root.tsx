@@ -30,7 +30,10 @@ export const Route = createRootRoute({
           "TanStack Start SSR + Effect Schema + Effect RPC + Effect Atom, on Cloudflare Workers.",
       },
     ],
-    links: [{ rel: "stylesheet", href: appCss }],
+    links: [
+      { rel: "stylesheet", href: appCss },
+      { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
+    ],
   }),
   component: RootDocument,
   notFoundComponent: () => (
