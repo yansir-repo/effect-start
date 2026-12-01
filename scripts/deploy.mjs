@@ -26,6 +26,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { TARGETS, workerEnv } from "../cloudflare.config.ts";
+import { outputRoot, WORKER_IN_OUTPUT } from "./built-worker.mjs";
 
 const [target, ...flags] = process.argv.slice(2);
 const dryRun = flags.includes("--dry-run");
@@ -37,8 +38,8 @@ if (!Object.hasOwn(TARGETS, target ?? "")) {
 }
 
 const root = path.resolve(import.meta.dirname, "..");
-const output = path.join(root, ".cloudflare/output");
-const workerConfig = path.join(output, "v0/workers/default/worker.config.json");
+const output = outputRoot;
+const workerConfig = path.join(output, WORKER_IN_OUTPUT, "worker.config.json");
 if (!fs.existsSync(workerConfig)) {
   console.error("deploy: no build output; run `vp run ci` (or `vp build`) first.");
   process.exit(1);
@@ -75,7 +76,7 @@ if (target === "production") {
 const tree = fs.mkdtempSync(path.join(os.tmpdir(), `effect-start-deploy-${target}-`));
 fs.cpSync(output, path.join(tree, ".cloudflare/output"), { recursive: true });
 fs.writeFileSync(
-  path.join(tree, ".cloudflare/output/v0/workers/default/worker.config.json"),
+  path.join(tree, ".cloudflare/output", WORKER_IN_OUTPUT, "worker.config.json"),
   JSON.stringify({ ...built, ...retarget }),
 );
 

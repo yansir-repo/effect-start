@@ -315,7 +315,7 @@ function CreateTaskForm({
   }));
   const inFlight = useRef(false);
   const form = useForm<FormValues, unknown, SubmitValues>({
-    resolver: effectTsResolver(CreateTaskInput, undefined, { mode: "async" }),
+    resolver: effectTsResolver(CreateTaskInput),
     defaultValues: defaults,
     mode: "onSubmit",
   });

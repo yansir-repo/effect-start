@@ -4,6 +4,7 @@
     {
       "tag": "CreateTask",
       "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": true,
         "properties": {
           "commandId": {
@@ -45,6 +46,7 @@
         "type": "object"
       },
       "success": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": true,
         "properties": {
           "createdAt": {
@@ -106,6 +108,7 @@
     {
       "tag": "DeleteTask",
       "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": true,
         "properties": {
           "expectedVersion": {
@@ -124,6 +127,7 @@
         "type": "object"
       },
       "success": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": true,
         "properties": {
           "id": {
@@ -207,6 +211,7 @@
             "type": "object"
           }
         },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "anyOf": [
           {
             "$ref": "#/$defs/TaskNotFoundEncoded"
@@ -223,6 +228,7 @@
     {
       "tag": "ListTasks",
       "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": true,
         "properties": {
           "page": {
@@ -278,6 +284,7 @@
         "type": "object"
       },
       "success": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": true,
         "properties": {
           "page": {
@@ -399,6 +406,7 @@
     {
       "tag": "SetTaskLocked",
       "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": true,
         "properties": {
           "expectedVersion": {
@@ -421,6 +429,7 @@
         "type": "object"
       },
       "success": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": true,
         "properties": {
           "createdAt": {
@@ -526,6 +535,7 @@
             "type": "object"
           }
         },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "anyOf": [
           {
             "$ref": "#/$defs/TaskNotFoundEncoded"
@@ -539,6 +549,7 @@
     {
       "tag": "ToggleTask",
       "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": true,
         "properties": {
           "expectedVersion": {
@@ -557,6 +568,7 @@
         "type": "object"
       },
       "success": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": true,
         "properties": {
           "createdAt": {
@@ -685,6 +697,7 @@
             "type": "object"
           }
         },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "anyOf": [
           {
             "$ref": "#/$defs/TaskNotFoundEncoded"

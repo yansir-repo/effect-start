@@ -85,7 +85,9 @@ class LoggedSpan extends Tracer.NativeSpan {
     this.#emit = emit;
     this.#allowed = allowed;
   }
+  /** A span ends once: a second `end` is ignored by `NativeSpan`, and so is its line. */
   override end(endTime: bigint, exit: Exit.Exit<unknown, unknown>): void {
+    if (this.status._tag === "Ended") return;
     super.end(endTime, exit);
     if (this.sampled) this.#emit(spanLine(this, endTime, exit, this.#allowed));
   }

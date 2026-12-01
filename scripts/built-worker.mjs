@@ -17,7 +17,14 @@ import { pathToFileURL } from "node:url";
 import { convertV4MiniflareOptions, Miniflare, NoOpLog } from "miniflare";
 
 export const root = path.resolve(import.meta.dirname, "..");
-export const output = path.join(root, ".cloudflare/output/v0/workers/default");
+/**
+ * The Build Output the Cloudflare Vite plugin writes (`v1` since plugin
+ * 2.0.0-rc.0): the root `cf deploy --prebuilt` reads, and the one Worker in it.
+ * The one place this layout is named.
+ */
+export const outputRoot = path.join(root, ".cloudflare/output");
+export const WORKER_IN_OUTPUT = "v1/workers/default";
+export const output = path.join(outputRoot, WORKER_IN_OUTPUT);
 
 /** The build's Worker config; exits when there is no build. */
 export const builtConfig = (caller) => {

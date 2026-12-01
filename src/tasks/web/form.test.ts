@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CreateTaskInput } from "../shared/tasks.ts";
 
 const options = { fields: {}, shouldUseNativeValidation: false, criteriaMode: "all" as const };
-const resolver = effectTsResolver(CreateTaskInput, undefined, { mode: "sync" });
+const resolver = effectTsResolver(CreateTaskInput);
 
 describe("React Hook Form × Effect Schema", () => {
   it("hands the submit callback the decoded Type, not the form's Encoded values", async () => {

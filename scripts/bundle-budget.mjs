@@ -23,8 +23,10 @@ import { assetFile, builtConfig, startRoutes } from "./built-worker.mjs";
 
 /** KB (gzip) of first-load JS, per page route. */
 const BUDGET_KB = {
-  "/": 250,
-  "/table": 260,
+  // Raised from 250 / 260 with Effect 4.1 (+8 KB on every page: RPC client,
+  // HTTP and Atom grew); /table's react-table v9 core-only build saved ~5 KB.
+  "/": 258,
+  "/table": 265,
 };
 
 builtConfig("bundle-budget");
