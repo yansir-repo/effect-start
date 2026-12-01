@@ -97,6 +97,11 @@ type Fixtures = {
   readonly ready: (path: string) => Promise<void>;
   readonly titled: (text: string) => ReturnType<Page["locator"]>;
   readonly noPageErrors: void;
+  /**
+   * Uncaught page errors a test provokes on purpose (`test.use`); every other
+   * one still fails it. Empty by default.
+   */
+  readonly allowPageErrors: ReadonlyArray<RegExp>;
 };
 
 export const test = base.extend<Fixtures>({
@@ -166,12 +171,17 @@ export const test = base.extend<Fixtures>({
   },
 
   // Every test fails on an uncaught error in any of its pages.
+  allowPageErrors: [[], { option: true }],
+
   noPageErrors: [
-    async ({ context }, use) => {
+    async ({ context, allowPageErrors }, use) => {
       const errors: Array<string> = [];
       context.on("weberror", (error) => errors.push(String(error.error())));
       await use();
-      expect(errors, "uncaught page errors").toEqual([]);
+      const unexpected = errors.filter(
+        (error) => !allowPageErrors.some((allowed) => allowed.test(error)),
+      );
+      expect(unexpected, "uncaught page errors").toEqual([]);
     },
     { auto: true },
   ],

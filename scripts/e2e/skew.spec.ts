@@ -39,22 +39,26 @@ test("another build's RPC contract: the tab reloads once, then reports instead o
   expect(reloads(), "the same server contract never reloads twice").toBe(1);
 });
 
-test("a document asset of another build: the tab reloads once, then stops", async ({
-  page,
-  ready,
-}) => {
-  await ready("/");
-  const entry = await page
-    .locator('script[type="module"][src]')
-    .first()
-    .evaluate((script: HTMLScriptElement) => script.src);
-  await page.route(entry, (route) => route.abort());
-  const reloads = countReloads(page);
+test.describe("a document asset of another build", () => {
+  // WebKit reports a module script that fails to load as an uncaught error.
+  test.use({ allowPageErrors: [/Importing a module script failed/] });
 
-  await page.reload();
-  // Our reload, then the guard's; the guard's own failure does not reload again.
-  await expect.poll(reloads, "the missing entry reloads the tab once").toBe(2);
-  await page.waitForLoadState("load");
-  expect(reloads()).toBe(2);
-  expect(await page.evaluate(() => sessionStorage.getItem("reload:asset"))).toBe(entry);
+  test("the tab reloads once, then stops", async ({ page, context, ready }) => {
+    await ready("/");
+    const entry = await page
+      .locator('script[type="module"][src]')
+      .first()
+      .evaluate((script: HTMLScriptElement) => script.src);
+    await context.route(entry, (route) => route.abort());
+    // A new page fetches the entry: WebKit's reload reuses the module it cached.
+    const fresh = await context.newPage();
+    const reloads = countReloads(fresh);
+
+    await fresh.goto("/");
+    // The load, then the guard's reload; the guard's own failure does not reload again.
+    await expect.poll(reloads, "the missing entry reloads the tab once").toBe(2);
+    await fresh.waitForLoadState("load");
+    expect(reloads()).toBe(2);
+    expect(await fresh.evaluate(() => sessionStorage.getItem("reload:asset"))).toBe(entry);
+  });
 });

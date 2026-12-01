@@ -33,6 +33,9 @@ export default defineConfig({
     extraHTTPHeaders: access,
     trace: "retain-on-failure",
   },
+  // Every engine a user may bring: Chrome (the system browser), Firefox and
+  // WebKit (Safari's engine; Playwright's builds: `playwright install firefox
+  // webkit`). The same suite runs in each.
   projects: [
     {
       name: "chrome",
@@ -44,5 +47,7 @@ export default defineConfig({
           : { channel: "chrome" }),
       },
     },
+    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+    { name: "webkit", use: { ...devices["Desktop Safari"] } },
   ],
 });

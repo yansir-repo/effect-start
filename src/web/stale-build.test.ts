@@ -5,7 +5,13 @@ import { staleAssetScript } from "./stale-build.ts";
 /** A tab: the script installed, an element failing to load, the reloads it caused. */
 const tab = () => {
   const store = new Map<string, string>();
-  let listener: ((event: { readonly target: unknown }) => void) | undefined;
+  let listener:
+    | ((event: {
+        readonly target: unknown;
+        readonly message?: string;
+        readonly filename?: string;
+      }) => void)
+    | undefined;
   let reloads = 0;
   const location = {
     href: "https://app.example/",
@@ -27,6 +33,9 @@ const tab = () => {
   });
   return {
     fail: (target: unknown) => listener?.({ target }),
+    // WebKit: a module script that fails to load is an ErrorEvent on window.
+    failWindow: (message: string, filename: string) =>
+      listener?.({ target: {}, message, filename }),
     reloads: () => reloads,
   };
 };
@@ -44,6 +53,26 @@ describe("staleAssetScript", () => {
     // A different file of a newer document is a new situation.
     page.fail({ tagName: "LINK", href: "/assets/app-new.css" });
     expect(page.reloads()).toBe(2);
+  });
+
+  it("reads WebKit's window-level module load failure the same way", () => {
+    const page = tab();
+    page.failWindow(
+      "TypeError: Importing a module script failed.",
+      "https://app.example/assets/index-old.js",
+    );
+    expect(page.reloads()).toBe(1);
+    page.failWindow(
+      "TypeError: Importing a module script failed.",
+      "https://app.example/assets/index-old.js",
+    );
+    expect(page.reloads()).toBe(1);
+    // A runtime error inside a module is not a load failure.
+    page.failWindow(
+      "TypeError: undefined is not an object",
+      "https://app.example/assets/index-new.js",
+    );
+    expect(page.reloads()).toBe(1);
   });
 
   it("ignores other origins and other elements", () => {

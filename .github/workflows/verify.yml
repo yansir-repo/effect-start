@@ -30,6 +30,8 @@ jobs:
           cache: pnpm
       - run: sudo apt-get update && sudo apt-get install -y sqlite3
       - run: pnpm install --frozen-lockfile
+      # Chrome is the runner's own; Firefox and WebKit are Playwright's builds.
+      - run: pnpm exec playwright install --with-deps firefox webkit
       - run: pnpm exec vp run db:migrate
       - run: pnpm exec vp run db:seed
       - name: Start local Worker
@@ -41,7 +43,7 @@ jobs:
           done
           cat /tmp/dev.log
           exit 1
-      - name: Playwright Test (system Chrome)
+      - name: Playwright Test (Chrome, Firefox, WebKit)
         run: pnpm exec vp run e2e
       - name: Playwright report and traces
         if: failure()
@@ -77,6 +79,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps firefox webkit
       # The previous release must keep working on this commit's schema.
       - run: pnpm exec vp run check:skew
       # The one build both targets get: judgments, build, budget, smoke. Nothing
@@ -86,7 +89,7 @@ jobs:
         run: node scripts/deploy.mjs staging && node scripts/seed-remote.mjs staging
       - name: Staging serves the build
         run: node scripts/verify-deployed.mjs staging
-      - name: E2E against staging (system Chrome)
+      - name: E2E against staging (Chrome, Firefox, WebKit)
         run: |
           BASE_URL="$(node -e 'import("./cloudflare.config.ts").then((m) => console.log(m.TARGETS.staging.url))')" \
             pnpm exec playwright test --config scripts/e2e/playwright.config.ts
