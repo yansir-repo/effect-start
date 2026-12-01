@@ -24,19 +24,19 @@ The domain is deliberately tiny (a task list) so the boundaries are visible; rep
 
 ## Stack
 
-| Layer        | Choice                                                                                                                                   |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Framework    | `@tanstack/react-start` 1.169.4, React 19.3, Vite 8.3                                                                                    |
-| Runtime      | Cloudflare Workers (`@cloudflare/vite-plugin`, `cf` 1.0.0-beta)                                                                          |
-| Contracts    | Effect 4.0.5, Effect RPC (`effect/rpc`), Effect Schema                                                                                   |
-| Client cache | Effect Atom (`effect/reactivity`) + `@effect/atom-react` 4.0.5                                                                           |
-| Forms        | React Hook Form 7.91 + `@hookform/resolvers` `effectTsResolver`                                                                          |
-| UI           | Panda CSS 2 (`strictTokens`, config recipes, PostCSS plugin) + Ark UI 5 (zag.js) in `src/components/ui/`, `lucide-react` icons           |
-| Auth         | Cloudflare Access at the edge + JWT verification (`jose`) in the Worker; `CurrentUser` service and `owner` column                        |
-| Data         | D1 through `@effect/sql-d1` (`D1Client` → `SqlClient`) with `SqlSchema` typed rows; migrations in `migrations/` applied by `cf`          |
-| URL state    | TanStack Router `validateSearch` with `Schema.toStandardSchemaV1(TaskFilter)`, `loaderDeps`; server LIMIT/OFFSET + count                 |
-| Table        | TanStack Table 8 (`useReactTable`, manual pagination); `/table` is server-rendered like `/`, rows carry the same actions as the list     |
-| Gate         | Vite+ (`vp`: Vitest 5, oxlint, oxfmt, tasks, git hooks), TypeScript 7 + `@effect/tsgo`, `effect-scan` strict, Playwright (system Chrome) |
+| Layer        | Choice                                                                                                                                             |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework    | `@tanstack/react-start` 1.169.4, React 19.3, Vite 8.3                                                                                              |
+| Runtime      | Cloudflare Workers (`@cloudflare/vite-plugin`, `cf` 1.0.0-beta)                                                                                    |
+| Contracts    | Effect 4.0.5, Effect RPC (`effect/rpc`), Effect Schema                                                                                             |
+| Client cache | Effect Atom (`effect/reactivity`) + `@effect/atom-react` 4.0.5                                                                                     |
+| Forms        | React Hook Form 7.91 + `@hookform/resolvers` `effectTsResolver`                                                                                    |
+| UI           | Panda CSS 2 (`strictTokens`, config recipes, PostCSS plugin) + Ark UI 5 (zag.js) in `src/components/ui/`, `lucide-react` icons                     |
+| Auth         | Cloudflare Access at the edge + JWT verification (`jose`) in the Worker; `CurrentUser` service and `owner` column                                  |
+| Data         | D1 through `@effect/sql-d1` (`D1Client` → `SqlClient`) with `SqlSchema` typed rows; migrations in `migrations/` applied by `cf`                    |
+| URL state    | TanStack Router `validateSearch` with `Schema.toStandardSchemaV1(TaskFilter)`, `loaderDeps`; server LIMIT/OFFSET + count                           |
+| Table        | TanStack Table 8 (`useReactTable`, manual pagination); `/table` is server-rendered like `/`, rows carry the same actions as the list               |
+| Gate         | Vite+ (`vp`: Vitest 5, oxlint, oxfmt, tasks, git hooks), TypeScript 7 + `@effect/tsgo`, `effect-scan` strict, Playwright (Chrome, Firefox, WebKit) |
 
 ## How the pieces meet
 
@@ -74,7 +74,7 @@ UPDATE_ARIA=1 vp run e2e            # intentionally update docs/form.aria.yml
 # (reads CF_ACCESS_CLIENT_ID/SECRET from the gitignored .dev.vars)
 ```
 
-`vp run e2e` runs Playwright Test (`scripts/e2e/`) on the system Chrome (`channel: "chrome"`); set `CHROME_PATH` to use another Chrome/Chromium binary. It expects the dev server at `BASE_URL` (default `http://localhost:5173`). Every failed attempt keeps its trace (`retain-on-failure`): the first attempt's at `test-results/e2e/<test>/trace.zip`, a failed retry's at `<test>-retry1/trace.zip`; open one with `pnpm exec playwright show-trace <path>`, or open `playwright-report/`. A failure is retried once, and a pass on retry still fails the run.
+`vp run e2e` runs Playwright Test (`scripts/e2e/`) in Chrome (the system browser, `channel: "chrome"`; `CHROME_PATH` for another binary), Firefox and WebKit (install once: `pnpm exec playwright install firefox webkit`); `--project chrome` runs one. It expects the dev server at `BASE_URL` (default `http://localhost:5173`). Every failed attempt keeps its trace (`retain-on-failure`): the first attempt's at `test-results/e2e/<test>/trace.zip`, a failed retry's at `<test>-retry1/trace.zip`; open one with `pnpm exec playwright show-trace <path>`, or open `playwright-report/`. A failure is retried once, and a pass on retry still fails the run.
 
 ## Verify everything
 
