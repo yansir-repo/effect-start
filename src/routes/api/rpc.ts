@@ -1,4 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
+import {
+  CONTRACT_MISMATCH_STATUS,
+  RPC_CONTRACT,
+  RPC_CONTRACT_HEADER,
+  speaksOtherContract,
+} from "../../shared/contract-version.ts";
 import { rpcWebHandler } from "../../server/rpc-server.ts";
 import { requestLayer } from "../../server/runtime.ts";
 import type { User } from "../../server/user.ts";
@@ -33,7 +39,15 @@ const handle = (request: Request, user: User): Promise<Response> => {
 export const Route = createFileRoute("/api/rpc")({
   server: {
     handlers: {
-      POST: ({ request, context }) => handle(request, context.user),
+      // A client of another build is refused before its payload is decoded;
+      // it reloads to get this build (docs/adr/0009-two-builds-coexist.md).
+      POST: ({ request, context }) =>
+        speaksOtherContract(request.headers.get(RPC_CONTRACT_HEADER))
+          ? new Response("RPC contract mismatch: reload to get this server's build", {
+              status: CONTRACT_MISMATCH_STATUS,
+              headers: { [RPC_CONTRACT_HEADER]: RPC_CONTRACT, "content-type": "text/plain" },
+            })
+          : handle(request, context.user),
     },
   },
 });

@@ -88,6 +88,7 @@ vp run test                       # unit tests, incl. the SQL ≡ client-filter 
 vp run check:contract             # no Unknown/Any in the RPC schemas; wire snapshot matches docs/rpc-contract.json
 vp run check:boundaries           # source policy: Effect.run*, createServerFn, no zod, no literal colors or [raw] styles, cx()/css() only, no Tailwind/Radix
 vp run check:effect               # native effect-scan, strict: 0 errors, 0 warnings (local only)
+vp run check:skew                 # when migrations changed: the previous release's smoke on the new schema
 vp run ci                         # CI gate: every judgment above except check:effect, then the build, its per-route JS budget, then the built Worker's smoke
 vp run verify                     # check:effect, then ci, then the deploy dry-run on that build
 vp build && node scripts/perf-lab.mjs  # lab timings per route (FCP, LCP, blocking, hydrated), slow 4G + 4× CPU; not a gate

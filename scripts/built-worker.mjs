@@ -46,9 +46,14 @@ export const runSql = async (db, files) => {
     for (const statement of statements(file)) await db.prepare(statement).run();
 };
 
-/** Every migration, in order (`migrations/*.sql`; never the seed). */
+/**
+ * Every migration, in order (`migrations/*.sql`; never the seed).
+ * `EFFECT_START_MIGRATIONS_DIR` points at another checkout's migrations:
+ * `check-skew.mjs` boots the previous release's build on the schema the
+ * current migrations produce.
+ */
 export const migrationFiles = () => {
-  const dir = path.join(root, "migrations");
+  const dir = process.env.EFFECT_START_MIGRATIONS_DIR ?? path.join(root, "migrations");
   return fs
     .readdirSync(dir)
     .filter((name) => name.endsWith(".sql"))

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import pandacss from "@pandacss/dev/postcss";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
@@ -36,6 +38,17 @@ const clientBoundary = (): Plugin => ({
 });
 
 /**
+ * The RPC wire contract's identity: a hash of the committed snapshot, which
+ * `check:contract` keeps equal to the schemas. Client and Worker of one build
+ * carry the same value, so a request from another build's client is
+ * recognized by the RPC route (`src/shared/contract-version.ts`).
+ */
+const rpcContract = createHash("sha256")
+  .update(readFileSync(new URL("./docs/rpc-contract.json", import.meta.url)))
+  .digest("hex")
+  .slice(0, 16);
+
+/**
  * The judgments of the code CI can make, in one list. `ci` (and so the Workers
  * Builds build step and `verify`) runs exactly these. `build` is not a judgment:
  * it is the artifact the judgments allow.
@@ -50,13 +63,16 @@ export const JUDGMENTS = [
 ] as const;
 
 /**
- * Judgments only the operator's machine makes: `verify` (and so `pre-push`)
- * runs them, CI cannot. `check:effect` is the native, pinned `effect-scan` binary
- * (strict: errors and warnings fail), which a CI runner does not install.
- * `git push --no-verify` bypasses it, and nothing remote catches that. It moves
- * into `JUDGMENTS` when CI can install the scanner.
+ * Judgments `verify` (and so `pre-push`) makes beyond `ci`.
+ * `check:effect` is the native, pinned `effect-scan` binary (strict: errors and
+ * warnings fail), which a CI runner does not install; `git push --no-verify`
+ * bypasses it, and nothing remote catches that. It moves into `JUDGMENTS` when
+ * CI can install the scanner.
+ * `check:skew` boots the previous release on this commit's schema
+ * (scripts/check-skew.mjs): it needs full history and builds a second tree, so
+ * it is not in `ci`; the deploy workflow runs it before anything is deployed.
  */
-export const LOCAL_ONLY_JUDGMENTS = ["check:effect"] as const;
+export const LOCAL_ONLY_JUDGMENTS = ["check:effect", "check:skew"] as const;
 
 const run = (tasks: ReadonlyArray<string>) => tasks.map((task) => `vp run ${task}`);
 
@@ -67,6 +83,7 @@ const run = (tasks: ReadonlyArray<string>) => tasks.map((task) => `vp run ${task
  */
 export default defineConfig({
   resolve: { tsconfigPaths: true },
+  define: { __RPC_CONTRACT__: JSON.stringify(rpcContract) },
   plugins: process.env.VITEST
     ? []
     : [
@@ -124,6 +141,7 @@ export default defineConfig({
       },
       "check:boundaries": { command: "node scripts/check-boundaries.mjs", cache: false },
       "check:effect": { command: "node scripts/effect/strict.mjs", cache: false },
+      "check:skew": { command: "node scripts/check-skew.mjs", cache: false },
       "db:migrate": { command: "node scripts/db-local.mjs migrate", cache: false },
       "db:seed": { command: "node scripts/db-local.mjs seed", cache: false },
       // Playwright Test against a running `vp run dev` (or BASE_URL); not part of the gate.
