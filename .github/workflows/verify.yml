@@ -114,7 +114,9 @@ jobs:
           set +e
           # Lane 1: the previous release on this schema, every judgment, the
           # budget and the smoke; ci rebuilds, and its build must be the snapshot.
-          ( pnpm exec vp run check:skew && pnpm exec vp run ci \
+          # At the lowest CPU priority: it finishes before the E2E anyway, and
+          # the browsers' hydration must not wait behind tsc and the build.
+          ( nice -n 19 pnpm exec vp run check:skew && nice -n 19 pnpm exec vp run ci \
               && diff -rq "$EFFECT_START_OUTPUT" .cloudflare/output ) > "$RUNNER_TEMP/checks.log" 2>&1 &
           checks=$!
           # Lane 2: the snapshot on staging, proven in Chrome and WebKit.

@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { defineConfig, devices } from "@playwright/test";
 import { access, base } from "./env.ts";
 
@@ -21,9 +22,10 @@ export default defineConfig({
   outputDir: "../../test-results/e2e",
   globalSetup: "./global-setup.ts",
   fullyParallel: true,
-  // Every test owns its rows, and against a deployed target most time is
-  // network: CI runs 8 at once (the deploy job's E2E is on its critical path).
-  workers: process.env.CI ? 8 : undefined,
+  // Every test owns its rows, so they run side by side; on CI one per core
+  // (the deploy job's E2E is on its critical path). More than the cores starved
+  // hydration on a 4-core runner: `ready` waited past its 10 s.
+  workers: process.env.CI ? availableParallelism() : undefined,
   forbidOnly: Boolean(process.env.CI),
   retries: 1,
   failOnFlakyTests: true,
