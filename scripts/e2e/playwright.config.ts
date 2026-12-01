@@ -9,9 +9,12 @@ import { access, base } from "./env.ts";
  * rows (`rows` fixture: a unique title tag, removed afterwards) and reads its
  * pages through `?q=<tag>`, so no test depends on another's data or order.
  *
- * A failure is retried once with a trace; a test that passes only on retry
- * still fails the run (`failOnFlakyTests`), so the retry exists to record the
- * trace, not to hide flakiness.
+ * Every attempt is traced and a failed attempt keeps its trace
+ * (`retain-on-failure`), so the first failure is evidence on its own: a
+ * one-off network stall against the deployed Worker left no trace when only
+ * the retry was traced. A failure is retried once; a test that passes only on
+ * retry still fails the run (`failOnFlakyTests`), so the retry tells a flake
+ * from a failure and hides neither.
  */
 export default defineConfig({
   testDir: ".",
@@ -28,7 +31,7 @@ export default defineConfig({
   use: {
     baseURL: base,
     extraHTTPHeaders: access,
-    trace: "on-first-retry",
+    trace: "retain-on-failure",
   },
   projects: [
     {
