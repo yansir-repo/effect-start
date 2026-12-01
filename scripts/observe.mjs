@@ -6,8 +6,12 @@
  *
  *   vp run observe -- --minutes 30 [--trace <effect traceId>] [--limit 200]
  *
- * Needs CLOUDFLARE_API_TOKEN (Workers Observability read on the account) and
- * CLOUDFLARE_ACCOUNT_ID in the environment. Prints a JSON report.
+ * Credentials: CLOUDFLARE_API_TOKEN (Workers Observability read) and
+ * CLOUDFLARE_ACCOUNT_ID in the environment, or, without them, the session the
+ * project's `cf` CLI is logged in with (`cf auth login`): the same query goes
+ * through `cf o11y telemetry query`. `--target staging` reads the staging
+ * Worker (default: production, from TARGETS in cloudflare.config.ts). Prints a
+ * JSON report.
  *
  * The projection is `TELEMETRY_KEYS` (`src/app/telemetry.ts`), the same
  * list the emitters are typed and filtered by: nothing outside it is printed,
@@ -19,11 +23,20 @@
  * events, so the script exits 2 when nothing was found (and 1 when no query
  * succeeded).
  */
-import config from "../cloudflare.config.ts";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import { TARGETS } from "../cloudflare.config.ts";
 import { TELEMETRY_KEYS } from "../src/app/telemetry.ts";
 import { TELEMETRY_NAMESPACE } from "../src/core/shared/telemetry.ts";
 
-const SERVICE = config({ mode: "production" }).worker.name;
+const target = process.argv.includes("--target")
+  ? process.argv[process.argv.indexOf("--target") + 1]
+  : "production";
+if (!Object.hasOwn(TARGETS, target ?? "")) {
+  console.error(`observe: --target must be one of ${Object.keys(TARGETS).join(", ")}`);
+  process.exit(1);
+}
+const SERVICE = TARGETS[target].worker;
 
 const flag = (name) => {
   const index = process.argv.indexOf(`--${name}`);
@@ -47,7 +60,9 @@ if (trace !== undefined && !/^[0-9a-f]{32}$/.test(trace))
 
 const token = process.env.CLOUDFLARE_API_TOKEN;
 const account = process.env.CLOUDFLARE_ACCOUNT_ID;
-if (!token || !account) fail("set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID");
+/** Without a token, the logged-in `cf` session answers the same query. */
+const viaCli = !token || !account;
+const CF = path.resolve(import.meta.dirname, "../node_modules/.bin/cf");
 
 const to = Date.now();
 const from = to - minutes * 60_000;
@@ -87,7 +102,19 @@ const project = (raw) => {
   };
 };
 
-const query = async (selector) => {
+const body = (selector) => ({
+  queryId: crypto.randomUUID(),
+  view: "events",
+  limit,
+  timeframe: { from, to },
+  parameters: {
+    filters: [filter("$metadata.service", "eq", SERVICE), selector],
+    filterCombination: "and",
+  },
+});
+
+/** The events of one query, or an error that never echoes the provider's body (it can hold raw log messages). */
+const viaApi = async (selector) => {
   const response = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${account}/workers/observability/telemetry/query`,
     {
@@ -95,26 +122,39 @@ const query = async (selector) => {
       redirect: "error",
       signal: AbortSignal.timeout(10_000),
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        queryId: crypto.randomUUID(),
-        view: "events",
-        limit,
-        timeframe: { from, to },
-        parameters: {
-          filters: [filter("$metadata.service", "eq", SERVICE), selector],
-          filterCombination: "and",
-        },
-      }),
+      body: JSON.stringify(body(selector)),
     },
   );
-  // Never echo the provider's body: it can contain raw log messages.
   if (!response.ok) return { error: `HTTP ${response.status}` };
-  const body = object(await response.json());
-  const events = object(object(body.result).events).events;
-  return body.success === true && Array.isArray(events)
+  const reply = object(await response.json());
+  const events = object(object(reply.result).events).events;
+  return reply.success === true && Array.isArray(events)
     ? { events }
     : { error: "rejected or unrecognised response" };
 };
+
+const viaCf = async (selector) => {
+  const result = spawnSync(
+    CF,
+    ["o11y", "telemetry", "query", "--body", JSON.stringify(body(selector))],
+    {
+      encoding: "utf8",
+      timeout: 30_000,
+    },
+  );
+  if (result.status !== 0) return { error: `cf exited ${result.status ?? "on a signal"}` };
+  const parsed = (() => {
+    try {
+      return object(JSON.parse(result.stdout));
+    } catch {
+      return {};
+    }
+  })();
+  const events = object(parsed.events).events;
+  return Array.isArray(events) ? { events } : { error: "unrecognised cf output" };
+};
+
+const query = viaCli ? viaCf : viaApi;
 
 const found = new Map();
 const failures = [];
