@@ -91,7 +91,7 @@ describe("the gate", () => {
     }
   });
 
-  it("production deploys only after staging passed, from one build (ADR 0010)", () => {
+  it("production deploys only after the checks and staging passed, from one snapshotted build (ADR 0010)", () => {
     const workflow = readFileSync(
       new URL("../.github/workflows/verify.yml", import.meta.url),
       "utf8",
@@ -109,9 +109,21 @@ describe("the gate", () => {
     for (const [step, at] of order) expect(at, `deploy job runs ${step}`).toBeGreaterThan(0);
     const positions = order.map(([, at]) => at);
     expect(positions, "in this order").toEqual([...positions].sort((a, b) => a - b));
-    // One build: nothing between the build and the last deploy loads the config.
-    const afterBuild = job.slice(job.indexOf("vp run ci") + "vp run ci".length);
-    expect(afterBuild).not.toMatch(/\bvp (run|build)\b/);
-    expect(job).toMatch(/needs: \[static, e2e\]/);
+    // One build: snapshotted right after it is made, before anything deploys;
+    // the checks may load the config (it clears .cloudflare/output) because
+    // every deploy reads the snapshot, and the build the checks judged must be
+    // that snapshot byte for byte.
+    const build = job.indexOf("pnpm exec vp build");
+    const snapshot = job.indexOf("EFFECT_START_OUTPUT=$RUNNER_TEMP/build");
+    expect(build, "builds once").toBeGreaterThan(0);
+    expect(job.indexOf("pnpm exec vp build", build + 1), "and only once").toBe(-1);
+    expect(snapshot).toBeGreaterThan(build);
+    expect(snapshot).toBeLessThan(job.indexOf("node scripts/deploy.mjs staging"));
+    expect(job).toContain('diff -rq "$EFFECT_START_OUTPUT" .cloudflare/output');
+    // Production waits for both lanes.
+    expect(job.indexOf("wait $checks")).toBeLessThan(
+      job.indexOf("node scripts/deploy.mjs production"),
+    );
+    expect(job).toContain('[ "$staging" -eq 0 ] && [ "$checked" -eq 0 ]');
   });
 });

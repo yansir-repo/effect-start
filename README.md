@@ -24,19 +24,19 @@ The domain is deliberately tiny (a task list) so the boundaries are visible; rep
 
 ## Stack
 
-| Layer        | Choice                                                                                                                                             |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Framework    | `@tanstack/react-start` 1.169.4, React 19.3, Vite 8.3                                                                                              |
-| Runtime      | Cloudflare Workers (`@cloudflare/vite-plugin`, `cf` 1.0.0-beta)                                                                                    |
-| Contracts    | Effect 4.0.5, Effect RPC (`effect/rpc`), Effect Schema                                                                                             |
-| Client cache | Effect Atom (`effect/reactivity`) + `@effect/atom-react` 4.0.5                                                                                     |
-| Forms        | React Hook Form 7.91 + `@hookform/resolvers` `effectTsResolver`                                                                                    |
-| UI           | Panda CSS 2 (`strictTokens`, config recipes, PostCSS plugin) + Ark UI 5 (zag.js) in `src/components/ui/`, `lucide-react` icons                     |
-| Auth         | Cloudflare Access at the edge + JWT verification (`jose`) in the Worker; `CurrentUser` service and `owner` column                                  |
-| Data         | D1 through `@effect/sql-d1` (`D1Client` → `SqlClient`) with `SqlSchema` typed rows; migrations in `migrations/` applied by `cf`                    |
-| URL state    | TanStack Router `validateSearch` with `Schema.toStandardSchemaV1(TaskFilter)`, `loaderDeps`; server LIMIT/OFFSET + count                           |
-| Table        | TanStack Table 8 (`useReactTable`, manual pagination); `/table` is server-rendered like `/`, rows carry the same actions as the list               |
-| Gate         | Vite+ (`vp`: Vitest 5, oxlint, oxfmt, tasks, git hooks), TypeScript 7 + `@effect/tsgo`, `effect-scan` strict, Playwright (Chrome, Firefox, WebKit) |
+| Layer        | Choice                                                                                                                                    |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework    | `@tanstack/react-start` 1.169.4, React 19.3, Vite 8.3                                                                                     |
+| Runtime      | Cloudflare Workers (`@cloudflare/vite-plugin`, `cf` 1.0.0-beta)                                                                           |
+| Contracts    | Effect 4.0.5, Effect RPC (`effect/rpc`), Effect Schema                                                                                    |
+| Client cache | Effect Atom (`effect/reactivity`) + `@effect/atom-react` 4.0.5                                                                            |
+| Forms        | React Hook Form 7.91 + `@hookform/resolvers` `effectTsResolver`                                                                           |
+| UI           | Panda CSS 2 (`strictTokens`, config recipes, PostCSS plugin) + Ark UI 5 (zag.js) in `src/components/ui/`, `lucide-react` icons            |
+| Auth         | Cloudflare Access at the edge + JWT verification (`jose`) in the Worker; `CurrentUser` service and `owner` column                         |
+| Data         | D1 through `@effect/sql-d1` (`D1Client` → `SqlClient`) with `SqlSchema` typed rows; migrations in `migrations/` applied by `cf`           |
+| URL state    | TanStack Router `validateSearch` with `Schema.toStandardSchemaV1(TaskFilter)`, `loaderDeps`; server LIMIT/OFFSET + count                  |
+| Table        | TanStack Table 8 (`useReactTable`, manual pagination); `/table` is server-rendered like `/`, rows carry the same actions as the list      |
+| Gate         | Vite+ (`vp`: Vitest 5, oxlint, oxfmt, tasks, git hooks), TypeScript 7 + `@effect/tsgo`, `effect-scan` strict, Playwright (Chrome, WebKit) |
 
 ## How the pieces meet
 
@@ -74,7 +74,7 @@ UPDATE_ARIA=1 vp run e2e            # intentionally update docs/form.aria.yml
 # (reads CF_ACCESS_CLIENT_ID/SECRET from the gitignored .dev.vars)
 ```
 
-`vp run e2e` runs Playwright Test (`scripts/e2e/`) in Chrome (the system browser, `channel: "chrome"`; `CHROME_PATH` for another binary), Firefox and WebKit (install once: `pnpm exec playwright install firefox webkit`); `--project chrome` runs one. It expects the dev server at `BASE_URL` (default `http://localhost:5173`). Every failed attempt keeps its trace (`retain-on-failure`): the first attempt's at `test-results/e2e/<test>/trace.zip`, a failed retry's at `<test>-retry1/trace.zip`; open one with `pnpm exec playwright show-trace <path>`, or open `playwright-report/`. A failure is retried once, and a pass on retry still fails the run.
+`vp run e2e` runs Playwright Test (`scripts/e2e/`) in Chrome (the system browser, `channel: "chrome"`; `CHROME_PATH` for another binary) and WebKit (install once: `pnpm exec playwright install webkit`); `--project chrome` runs one. It expects the dev server at `BASE_URL` (default `http://localhost:5173`). Every failed attempt keeps its trace (`retain-on-failure`): the first attempt's at `test-results/e2e/<test>/trace.zip`, a failed retry's at `<test>-retry1/trace.zip`; open one with `pnpm exec playwright show-trace <path>`, or open `playwright-report/`. A failure is retried once, and a pass on retry still fails the run.
 
 ## Verify everything
 
@@ -131,15 +131,15 @@ Below the browser, three suites run in every gate (CI, `verify`, pre-push, the d
 
 ## Deploy
 
-**Push to `main` deploys, through staging** ([ADR 0010](docs/adr/0010-staging-gate.md)). The GitHub Actions `deploy` job runs after the `static` and `e2e` jobs pass:
+**Push to `main` deploys, through staging** ([ADR 0010](docs/adr/0010-staging-gate.md)), in one GitHub Actions job (about two minutes):
 
-| Step                 | Command                                                                                                                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Schema compatibility | `pnpm exec vp run check:skew` — the previous release's smoke on this commit's migrations                                                                                              |
-| The one build        | `pnpm exec vp run ci` — every judgment, `vp build`, the budget, the smoke                                                                                                             |
-| Staging              | `node scripts/deploy.mjs staging` (remote migrations, then the build with staging's `name`/`env`), `node scripts/seed-remote.mjs staging`, `node scripts/verify-deployed.mjs staging` |
-| Browser proof        | Playwright E2E against `https://effect-start-staging.yansir.workers.dev`                                                                                                              |
-| Production           | `node scripts/deploy.mjs production`, then `node scripts/verify-deployed.mjs production` (read-only)                                                                                  |
+| Step             | What runs                                                                                                                                                                                                                                                       |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Build once       | `pnpm exec vp build`, then the output is snapshotted (`EFFECT_START_OUTPUT`); every deploy reads the snapshot                                                                                                                                                   |
+| Checks ∥ staging | side by side: `vp run check:skew` + `vp run ci` (every judgment, the budget, the smoke; its rebuild must equal the snapshot) and `node scripts/deploy.mjs staging` + seed + `verify-deployed.mjs staging` + the Playwright E2E (Chrome, WebKit) against staging |
+| Production       | only if both passed: `node scripts/deploy.mjs production`, then `node scripts/verify-deployed.mjs production` (read-only)                                                                                                                                       |
+
+Branches and pull requests get the `static` (`vp run ci`) and `e2e` (local Worker, Chrome + WebKit) jobs instead.
 
 Deploys are plain node scripts, not `vp run` tasks: instantiating the Cloudflare Vite plugin clears `.cloudflare/output`, and every `vp run` loads `vite.config.ts`, so nothing may load the Vite config between the build and the last deploy. Migrations land before the code that needs them and are expand/contract (ADR 0009). The native `effect-scan` is not installable on CI runners, so `vp run check:effect` stays a local pre-push gate (`vp run verify`).
 

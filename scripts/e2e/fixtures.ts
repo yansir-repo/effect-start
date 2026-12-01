@@ -41,9 +41,9 @@ const installGate = async (page: Page): Promise<Gate> => {
   await page.route(RPC, async (route: Route) => {
     if (!closed) return route.continue();
     const tag = String(JSON.parse(route.request().postData() ?? "{}").tag);
-    // Fetch with an encoding Playwright decodes: Cloudflare answers Firefox's
-    // `zstd` in kind, and `route.fetch` hands zstd bytes back undecoded, so the
-    // page would read garbage. The request and the server's answer are unchanged.
+    // Fetch with an encoding Playwright decodes: Cloudflare answers a browser
+    // that offers `zstd` in kind, and `route.fetch` hands zstd bytes back
+    // undecoded, so the page would read garbage. Request and answer unchanged.
     const response = await route.fetch({
       headers: { ...route.request().headers(), "accept-encoding": "gzip, deflate" },
     });
