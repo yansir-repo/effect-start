@@ -2,14 +2,14 @@
 /**
  * Read-only operator query of Workers Observability for this Worker's own
  * telemetry lines: `{ event, effectStart: {…} }` (server spans,
- * `src/server/telemetry.ts`; browser beacons, `src/server/beacon.ts`).
+ * `src/core/server/telemetry.ts`; browser beacons, `src/core/server/beacon.ts`).
  *
  *   vp run observe -- --minutes 30 [--trace <effect traceId>] [--limit 200]
  *
  * Needs CLOUDFLARE_API_TOKEN (Workers Observability read on the account) and
  * CLOUDFLARE_ACCOUNT_ID in the environment. Prints a JSON report.
  *
- * The projection is `TELEMETRY_KEYS` (`src/shared/telemetry.ts`), the same
+ * The projection is `TELEMETRY_KEYS` (`src/app/telemetry.ts`), the same
  * list the emitters are typed and filtered by: nothing outside it is printed,
  * whatever the platform returns (no raw message, URL, header or body). Records
  * are deduplicated by Cloudflare's event id. `possiblyTruncated` is true when a
@@ -20,7 +20,8 @@
  * succeeded).
  */
 import config from "../cloudflare.config.ts";
-import { TELEMETRY_KEYS, TELEMETRY_NAMESPACE } from "../src/shared/telemetry.ts";
+import { TELEMETRY_KEYS } from "../src/app/telemetry.ts";
+import { TELEMETRY_NAMESPACE } from "../src/core/shared/telemetry.ts";
 
 const SERVICE = config({ mode: "production" }).worker.name;
 

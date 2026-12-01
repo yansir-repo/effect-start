@@ -10,12 +10,13 @@ import { defineConfig, type Plugin } from "vite-plus";
  * Server-only code must never be in the browser bundle. This is checked on the
  * client environment's actual module graph after bundling, so it holds no
  * matter how the module got there (static, dynamic or re-exported import).
- * `src/server/tasks-fn.ts` is the one server module the client may contain:
+ * `src/app/server/tasks-fn.ts` is the one server module the client may contain:
  * Start's compiler replaces its handler with an RPC stub.
  */
 const SERVER_ONLY: ReadonlyArray<RegExp> = [
   /^cloudflare:/,
-  /\/src\/server\/(?!tasks-fn\.ts$)/,
+  /\/src\/(?:core|tasks)\/server\//,
+  /\/src\/app\/server\/(?!tasks-fn\.ts$)/,
   /\/node_modules\/.*\/(?:@effect\/sql-d1|@effect\/sql|jose)\//,
   /@tanstack\/react-start\/server/,
 ];
@@ -41,7 +42,7 @@ const clientBoundary = (): Plugin => ({
  * The RPC wire contract's identity: a hash of the committed snapshot, which
  * `check:contract` keeps equal to the schemas. Client and Worker of one build
  * carry the same value, so a request from another build's client is
- * recognized by the RPC route (`src/shared/contract-version.ts`).
+ * recognized by the RPC route (`src/core/shared/contract-version.ts`).
  */
 const rpcContract = createHash("sha256")
   .update(readFileSync(new URL("./docs/rpc-contract.json", import.meta.url)))
@@ -95,7 +96,7 @@ export default defineConfig({
   // Panda fills the cascade layers declared in `src/app.css` from
   // panda.config.ts and the styles extracted from `src/`.
   css: { postcss: { plugins: [pandacss()] } },
-  // Every request environment logs its spans (`src/server/telemetry.ts`);
+  // Every request environment logs its spans (`src/core/server/telemetry.ts`);
   // a passing test's console is noise, a failing one's is evidence.
   test: { include: ["src/**/*.test.ts"], environment: "node", silent: "passed-only" },
   fmt: {

@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { receiveBeacon } from "../../server/beacon.ts";
+import { receiveBeacon } from "../../core/server/beacon.ts";
 
 /**
- * Browser telemetry sink (`src/server/beacon.ts`). Connect an APM/OTel
+ * Browser telemetry sink (`src/core/server/beacon.ts`). Connect an APM/OTel
  * exporter there; this route only hands it the request.
  */
 export const Route = createFileRoute("/api/telemetry")({

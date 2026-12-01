@@ -2,7 +2,7 @@
 
 Status: accepted (since `9d47661`)
 Trigger: Effect RPC opened a span per call and nothing exported it; the only server telemetry was a log route that printed raw, unvalidated beacon bodies.
-Rule: [AGENTS.md › Style › Telemetry](../../AGENTS.md) · code: `src/shared/telemetry.ts`, `src/server/telemetry.ts`, `src/server/environment.ts` · reading guide: [`docs/observability.md`](../observability.md)
+Rule: [AGENTS.md › Style › Telemetry](../../AGENTS.md) · code: `src/core/shared/telemetry.ts`, `src/core/server/telemetry.ts`, `src/core/server/environment.ts` · reading guide: [`docs/observability.md`](../observability.md)
 
 ## Context
 
@@ -11,7 +11,7 @@ Spans are produced by Effect (the RPC server, `traced(...)` service operations, 
 ## Decision
 
 - A `Tracer` provided in `requestLayer` ends every Effect span as one log line `{ event, effectStart: { traceId, spanId, parentSpanId, durationMs, outcome, …allowlisted } }`. Every request environment (RPC, SSR preload, CSV route) gets it by construction; no call site wires telemetry.
-- What may be emitted, decoded and read back is one list in `src/shared/telemetry.ts` (`SPAN_ATTRIBUTE_KEYS`, `TelemetryEvent`, `TELEMETRY_KEYS`). An unlisted span attribute does not compile; library spans are filtered by the same list at run time; `scripts/observe.mjs` projects to it. Telemetry never carries a payload.
+- What may be emitted, decoded and read back is one list, composed in `src/app/telemetry.ts` (`SPAN_ATTRIBUTE_KEYS`, `TELEMETRY_KEYS`) over the core's `TelemetryEvent` (`src/core/shared/telemetry.ts`). An unlisted span attribute does not compile; library spans are filtered by the same list at run time; `scripts/observe.mjs` projects to it. Telemetry never carries a payload.
 - `outcome` is `completed`, the failure's `_tag`, `defect` or `interrupted`, never a message.
 
 ## Alternatives rejected

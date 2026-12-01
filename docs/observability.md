@@ -2,9 +2,9 @@
 
 ## The boundary
 
-Everything this application tells its logs is one list, in `src/shared/telemetry.ts`:
+Everything this application tells its logs is one list, composed in `src/app/telemetry.ts` from the core's fields (`src/core/shared/telemetry.ts`) and each domain's span keys (`src/tasks/server/telemetry.ts`):
 
-- `SPAN_FIELDS` + `SPAN_ATTRIBUTE_KEYS` — what a server span line carries. `SpanAttributes` is the list's type, so a service span with an unlisted key (`title`, `owner`, `q`) does not compile (`src/server/telemetry.test.ts` holds a `@ts-expect-error` for it). Spans opened by libraries (Effect RPC, the SQL client) are filtered by the same list at run time.
+- `SPAN_FIELDS` + `SPAN_ATTRIBUTE_KEYS` — what a server span line carries (`rpc.method` from the core, `TASK_SPAN_ATTRIBUTE_KEYS` from the tasks domain). A domain's `traced` is `tracedWith<ItsKey>()`, so a service span with an unlisted key (`title`, `owner`, `q`) does not compile (`src/app/server/telemetry.test.ts` holds a `@ts-expect-error` for it). Spans opened by libraries (Effect RPC, the SQL client) are filtered by the same list at run time.
 - `TelemetryEvent` — the browser beacon, a closed tagged union (`vital | error | rejection`). The browser encodes through it, the route decodes through it (unknown keys are a failure), so nothing else can be logged from the browser.
 - `TELEMETRY_KEYS` — the union of the above, and the only fields `scripts/observe.mjs` prints.
 
@@ -33,7 +33,7 @@ Every line has the shape `{ event, effectStart: { … } }`. Workers Logs indexes
 }
 ```
 
-- `event` is the span name. `rpc.<Tag>` (`rpc.ToggleTask`, attribute `rpc.method`) is Effect RPC's per-call span; `tasks.list | tasks.export | tasks.create | tasks.toggle | tasks.delete | tasks.setLocked` are the service operations in `src/server/tasks.ts` (also run by the SSR preload and the CSV route, without an `rpc.*` parent); the SQL client's per-statement spans appear under them with no attributes (the statement text is not on the list).
+- `event` is the span name. `rpc.<Tag>` (`rpc.ToggleTask`, attribute `rpc.method`) is Effect RPC's per-call span; `tasks.list | tasks.export | tasks.create | tasks.toggle | tasks.delete | tasks.setLocked` are the service operations in `src/tasks/server/tasks.ts` (also run by the SSR preload and the CSV route, without an `rpc.*` parent); the SQL client's per-statement spans appear under them with no attributes (the statement text is not on the list).
 - `outcome` is `completed`, the failure's `_tag` (`TaskConflict`, `TaskLocked`, `TaskNotFound`, `SqlError`, …), `defect` or `interrupted`. An RPC that fails with a typed error is still HTTP 200: read the outcome, not the status.
 - `parentSpanId` links a line to its parent in the same `traceId`; a root line has none. One RPC call is one trace.
 - `durationMs` comes from Effect's `Clock`. In a Worker the clock advances on I/O, not during synchronous CPU work, so it measures waiting (D1, network), and CPU-only spans read near 0.
@@ -45,7 +45,7 @@ Every line has the shape `{ event, effectStart: { … } }`. Workers Logs indexes
 | `taskId` | the server (`crypto.randomUUID()` in `createTask`) | the row. `tmp:` ids are the client's provisional rows and never reach the server. |
 | `commandId` | the client, once per create command | the idempotency key: a retry carries the same one and gets the original row. It identifies a command, not a user or a row. |
 | `expectedVersion` | the client, copied from the server's last row | the CAS token sent with a write. `version` itself is authored only by the server (+1 per successful write); a `TaskConflict` means the row's version is no longer this one. |
-| `traceId` / `spanId` | the Worker's Effect tracer (`src/server/telemetry.ts`) | one request's Effect span tree. A parent propagated from outside the Worker (an RPC client's span ids) is not adopted, so a caller cannot choose the ids you query by. |
+| `traceId` / `spanId` | the Worker's Effect tracer (`src/core/server/telemetry.ts`) | one request's Effect span tree. A parent propagated from outside the Worker (an RPC client's span ids) is not adopted, so a caller cannot choose the ids you query by. |
 | `cloudflareTraceId` (`$metadata.traceId`) | Cloudflare | the invocation's platform trace (automatic `fetch`/D1 spans). A different tree from `traceId`; it joins them only by being on the same log event. |
 | beacon `id` | web-vitals | one metric of one page load. Not a user or a session. |
 
@@ -53,7 +53,7 @@ None of these is a substitute for another: do not search a `commandId` as a `tas
 
 ## Two span trees
 
-The Effect spans are logged by a `Tracer` provided in `requestLayer` (`src/server/runtime.ts` → `src/server/environment.ts`), so the RPC server, the services and SQL all end in one place. The platform's automatic spans (invocation, `fetch`, D1) are a separate tree. Why they are not bridged, and when that changes: [ADR 0006](adr/0006-effect-spans-as-log-lines.md).
+The Effect spans are logged by a `Tracer` provided in `requestLayer` (`src/app/server/runtime.ts` → `src/core/server/environment.ts`), so the RPC server, the services and SQL all end in one place. The platform's automatic spans (invocation, `fetch`, D1) are a separate tree. Why they are not bridged, and when that changes: [ADR 0006](adr/0006-effect-spans-as-log-lines.md).
 
 ## Querying
 
@@ -66,4 +66,4 @@ The token needs Workers Observability read on the account. The script is read-on
 
 ## Verification
 
-`src/server/telemetry.test.ts`, on the production wiring (the RPC web handler over the request environment, the beacon handler): a stale toggle logs `outcome: "TaskConflict"` with `taskId`/`expectedVersion` and `rpc.method` in one trace, and no title, owner, message or SQL; every logged key is in `TELEMETRY_KEYS`; an unlisted span attribute does not compile; the beacon route refuses a non-schema body (unknown kind, a `message`, a query in the path, free-text name, not JSON) with 400 and logs nothing, and judges size from `Content-Length` before reading.
+`src/app/server/telemetry.test.ts`, on the production wiring (the RPC web handler over the request environment, the beacon handler): a stale toggle logs `outcome: "TaskConflict"` with `taskId`/`expectedVersion` and `rpc.method` in one trace, and no title, owner, message or SQL; every logged key is in `TELEMETRY_KEYS`; an unlisted span attribute does not compile; the beacon route refuses a non-schema body (unknown kind, a `message`, a query in the path, free-text name, not JSON) with 400 and logs nothing, and judges size from `Content-Length` before reading.

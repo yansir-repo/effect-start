@@ -5,7 +5,7 @@
  *
  * The rows are `migrations/seed/seed.sql` (the one list of demo rows; locally
  * they belong to `dev@local`) with the owner replaced by
- * `service:<CF_ACCESS_CLIENT_ID>`, the `User.id` `src/server/access.ts` gives
+ * `service:<CF_ACCESS_CLIENT_ID>`, the `User.id` `src/core/server/access.ts` gives
  * a service token. `INSERT OR IGNORE`, so it is safe on every deploy. The E2E
  * needs `seed-locked` (global-setup refuses to run without it).
  *

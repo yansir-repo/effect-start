@@ -1,15 +1,22 @@
 import { useEffect, type ReactNode } from "react";
-import { HeadContent, Link, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
+import {
+  HeadContent,
+  Link,
+  Outlet,
+  Scripts,
+  createRootRoute,
+  useRouter,
+} from "@tanstack/react-router";
 import { DownloadIcon } from "lucide-react";
 import { css } from "styled-system/css";
 import { button, toggle } from "styled-system/recipes";
 import appCss from "../app.css?url";
-import { LOCALE } from "../shared/locale.ts";
-import { statusPage } from "../web/RouteStates.tsx";
-import { useHydrated } from "../web/hydrated.ts";
-import { staleAssetScript } from "../web/stale-build.ts";
-import { themeBootScript } from "../web/theme.ts";
-import { ThemeToggle } from "../web/ThemeToggle.tsx";
+import { LOCALE } from "../core/shared/locale.ts";
+import { statusPage } from "../core/web/RouteStates.tsx";
+import { useHydrated } from "../core/web/hydrated.ts";
+import { staleAssetScript } from "../core/web/stale-build.ts";
+import { themeBootScript } from "../core/web/theme.ts";
+import { ThemeToggle } from "../core/web/ThemeToggle.tsx";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -38,11 +45,18 @@ export const Route = createRootRoute({
 
 function RootDocument(): ReactNode {
   useEffect(() => {
-    void import("../web/telemetry.ts").then((module) => module.initTelemetry());
+    // Best effort: a load cut short (the page is left or reloaded) is not an
+    // error; telemetry simply does not start in that document.
+    void import("../core/web/telemetry.ts").then(
+      (module) => module.initTelemetry(),
+      () => undefined,
+    );
   }, []);
   // The document says when it is interactive (`scripts/perf-lab.mjs` waits
   // for it): the same fact as `useHydrated`, not a second state.
   const hydrated = useHydrated();
+  // The request's CSP nonce (server); the root's inline scripts need it.
+  const nonce = useRouter().options.ssr?.nonce;
   return (
     // `data-theme` is rewritten by the boot script before paint; the server
     // cannot know the stored preference, hence the hydration exception.
@@ -53,8 +67,8 @@ function RootDocument(): ReactNode {
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: staleAssetScript }} />
-        <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: staleAssetScript }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeBootScript }} />
         <HeadContent />
       </head>
       <body>

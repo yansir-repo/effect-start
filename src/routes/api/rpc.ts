@@ -4,10 +4,10 @@ import {
   RPC_CONTRACT,
   RPC_CONTRACT_HEADER,
   speaksOtherContract,
-} from "../../shared/contract-version.ts";
-import { rpcWebHandler } from "../../server/rpc-server.ts";
-import { requestLayer } from "../../server/runtime.ts";
-import type { User } from "../../server/user.ts";
+} from "../../core/shared/contract-version.ts";
+import { rpcWebHandler } from "../../app/server/rpc-server.ts";
+import { requestLayer } from "../../app/server/runtime.ts";
+import type { User } from "../../core/server/user.ts";
 
 /**
  * The Effect RPC endpoint. The user comes from the Start request middleware

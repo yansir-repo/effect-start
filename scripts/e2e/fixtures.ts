@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test as base, type Page, type Route } from "@playwright/test";
-import type { Task } from "../../src/shared/tasks.ts";
+import type { Task } from "../../src/tasks/shared/tasks.ts";
 import { PREFIX, removeRows, rpc } from "./env.ts";
 
 export { expect };
@@ -41,7 +41,12 @@ const installGate = async (page: Page): Promise<Gate> => {
   await page.route(RPC, async (route: Route) => {
     if (!closed) return route.continue();
     const tag = String(JSON.parse(route.request().postData() ?? "{}").tag);
-    const response = await route.fetch();
+    // Fetch with an encoding Playwright decodes: Cloudflare answers Firefox's
+    // `zstd` in kind, and `route.fetch` hands zstd bytes back undecoded, so the
+    // page would read garbage. The request and the server's answer are unchanged.
+    const response = await route.fetch({
+      headers: { ...route.request().headers(), "accept-encoding": "gzip, deflate" },
+    });
     await new Promise<void>((release) => {
       held.push({ tag, release });
       notify();

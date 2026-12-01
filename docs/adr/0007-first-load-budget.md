@@ -2,7 +2,7 @@
 
 Status: accepted
 Trigger: `/` shipped TanStack Table + Virtual and every page shipped a popover stack for the theme menu; fingerprinted assets were revalidated on every visit.
-Rule: [AGENTS.md › Boundaries, UI](../../AGENTS.md) · code: `src/routes/index.tsx`, `src/routes/table.tsx`, `src/web/TaskList.tsx`, `src/web/ThemeToggle.tsx`, `public/_headers` · enforced: `scripts/bundle-budget.mjs` in `vp run ci` · measured: `scripts/perf-lab.mjs`
+Rule: [AGENTS.md › Boundaries, UI](../../AGENTS.md) · code: `src/routes/index.tsx`, `src/routes/table.tsx`, `src/tasks/web/TaskList.tsx`, `src/core/web/ThemeToggle.tsx`, `public/_headers` · enforced: `scripts/bundle-budget.mjs` in `vp run ci` · measured: `scripts/perf-lab.mjs`
 
 ## Context
 

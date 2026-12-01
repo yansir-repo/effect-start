@@ -27,16 +27,16 @@ const rules = [
   {
     name: "createServerFn only in the SSR preload stub",
     pattern: /\bcreateServerFn\s*\(/g,
-    allowed: new Set(["src/server/tasks-fn.ts"]),
+    allowed: new Set(["src/app/server/tasks-fn.ts"]),
   },
   {
     // Every runner: runPromise, runPromiseExit, runSync, runSyncExit, runFork, …
     name: "Effect.run* only in declared executable edges",
     pattern: /\bEffect\.run\w*|\bimport\s*\{[^}]*\brun\w*[^}]*\}\s*from\s*["']effect\/Effect["']/g,
-    allowed: new Set(["src/server/runtime.ts"]),
+    allowed: new Set(["src/app/server/runtime.ts"]),
   },
   {
-    name: "no zod: src/shared/tasks.ts (Effect Schema) is the only validator",
+    name: "no zod: Effect Schema (src/tasks/shared/tasks.ts) is the only validator",
     pattern: /from\s+["']zod(?:\/[^"']*)?["']/g,
     allowed: new Set(),
   },
@@ -65,7 +65,42 @@ const rules = [
   },
 ];
 
+/**
+ * The layers (AGENTS.md › Layers): `core` is generic machinery (and the UI kit
+ * in `src/components/`), `tasks` the example domain, `app` the composition
+ * (the executable edge, the RPC server, the SSR preload, the routes and the
+ * Start entry). An import may only point down: app → tasks → core.
+ */
+const LAYERS = [
+  { layer: "core", owns: /^src\/(?:core|components)\// },
+  { layer: "tasks", owns: /^src\/tasks\// },
+  { layer: "app", owns: /^src\/(?:app\/|routes\/|start\.ts$|router\.tsx$|routeTree\.gen\.ts$)/ },
+];
+const MAY_IMPORT = { core: ["core"], tasks: ["tasks", "core"], app: ["app", "tasks", "core"] };
+const layerOf = (name) => LAYERS.find((entry) => entry.owns.test(name))?.layer;
+const SPECIFIER = /(?:from|import)\s*\(?\s*["']((?:\.{1,2}|@)\/[^"'?]+)/g;
+const target = (importer, specifier) =>
+  specifier.startsWith("@/")
+    ? `src/${specifier.slice(2)}`
+    : path.posix.normalize(path.posix.join(path.posix.dirname(importer), specifier));
+
 const violations = [];
+for (const file of files) {
+  const name = relative(file);
+  const from = layerOf(name);
+  if (from === undefined) continue;
+  const text = fs.readFileSync(file, "utf8");
+  for (const match of text.matchAll(SPECIFIER)) {
+    const to = layerOf(target(name, match[1]));
+    if (to !== undefined && !MAY_IMPORT[from].includes(to)) {
+      const line = text.slice(0, match.index).split("\n").length;
+      violations.push(
+        `${name}:${line} layer ${from} imports ${to} (${match[1]}): imports point down, app → tasks → core`,
+      );
+    }
+  }
+}
+
 for (const file of files) {
   const name = relative(file);
   const text = fs.readFileSync(file, "utf8");
@@ -85,4 +120,4 @@ if (violations.length > 0) {
   process.exit(1);
 }
 
-console.log(`boundaries: ${rules.length} rules passed`);
+console.log(`boundaries: ${rules.length + 1} rules passed`);

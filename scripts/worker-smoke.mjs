@@ -29,7 +29,7 @@ import { runInNewContext } from "node:vm";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { RpcClient, RpcSerialization } from "effect/rpc";
-import { TasksRpcs } from "../src/shared/rpc.ts";
+import { TasksRpcs } from "../src/tasks/shared/rpc.ts";
 import { bootBuiltWorker, output } from "./built-worker.mjs";
 
 const BASE = "http://localhost";
@@ -58,14 +58,38 @@ const smoke = async () => {
   assert.equal(home.headers.get("x-content-type-options"), "nosniff");
   assert.equal(home.headers.get("cache-control"), "private, no-store");
 
+  // 1a. Over HTTPS the CSP admits scripts by nonce only: a fresh nonce per
+  // request, carried by every inline script of that document.
+  const secure = async () => {
+    const response = await mf.dispatchFetch("https://localhost/");
+    const policy = response.headers.get("content-security-policy") ?? "";
+    const scriptSrc = /script-src[^;]*/.exec(policy)?.[0] ?? "";
+    const nonce = /'nonce-([^']+)'/.exec(scriptSrc)?.[1];
+    return { scriptSrc, nonce, page: await response.text() };
+  };
+  const first = await secure();
+  const second = await secure();
+  assert.ok(first.nonce, "script-src carries a nonce");
+  assert.ok(!first.scriptSrc.includes("'unsafe-inline'"), "script-src has no 'unsafe-inline'");
+  assert.notEqual(first.nonce, second.nonce, "every request gets a fresh nonce");
+  const inline = [...first.page.matchAll(/<script(?![^>]*\bsrc=)([^>]*)>/g)].map((m) => m[1]);
+  assert.ok(inline.length > 0, "the document has inline scripts");
+  for (const attributes of inline) {
+    assert.ok(
+      attributes.includes(`nonce="${first.nonce}"`),
+      "every inline script carries the nonce",
+    );
+  }
+
   // 1b. The stale-asset guard, as the built Worker renders it (minified), runs
-  // alone: a failed same-origin script reloads the tab once, never twice.
-  const guard = [...html.matchAll(/<script>([^<]*addEventListener\("error"[^<]*)<\/script>/g)].map(
-    (m) => m[1],
-  );
+  // alone: a same-origin script the server answers 404 for reloads the tab
+  // once, never twice; one the server still has does not reload.
+  const guard = [
+    ...html.matchAll(/<script[^>]*>([^<]*addEventListener\("error"[^<]*)<\/script>/g),
+  ].map((m) => m[1]);
   assert.equal(guard.length, 1, "the document carries the stale-asset guard");
   const store = new Map();
-  let listener;
+  const listeners = new Map();
   let reloads = 0;
   const location = { href: `${BASE}/`, origin: new URL(BASE).origin, reload: () => (reloads += 1) };
   runInNewContext(guard[0].replaceAll("&quot;", '"').replaceAll("&amp;", "&"), {
@@ -75,10 +99,19 @@ const smoke = async () => {
     },
     location,
     URL,
-    addEventListener: (_, handler) => (listener = handler),
+    addEventListener: (type, handler) => listeners.set(type, handler),
+    requestAnimationFrame: (frame) => frame(),
+    fetch: (url) => Promise.resolve({ status: url.endsWith("/gone.js") ? 404 : 200 }),
   });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const listener = (event) => listeners.get("error")(event);
+  listener({ target: { tagName: "SCRIPT", src: `${BASE}/assets/here.js` } });
+  await settle();
+  assert.equal(reloads, 0, "a file the server has does not reload");
   listener({ target: { tagName: "SCRIPT", src: `${BASE}/assets/gone.js` } });
+  await settle();
   listener({ target: { tagName: "SCRIPT", src: `${BASE}/assets/gone.js` } });
+  await settle();
   assert.equal(reloads, 1, "a missing asset reloads once, not in a loop");
 
   // 2. Every asset the document references was built.
