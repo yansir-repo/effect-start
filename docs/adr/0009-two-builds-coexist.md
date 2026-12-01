@@ -10,7 +10,7 @@ A deploy is not an instant swap. Cloudflare propagates a new version over minute
 
 1. **The document's own files.** A page from build N names `/assets/*` of build N. Served by a node still on build N-1 (or the reverse), they 404. Nothing on the page can recover: the entry script never runs.
 2. **The RPC contract.** A client encodes payloads and decodes results with its build's schemas. After a contract change, an old tab talking to the new Worker fails to decode, or worse, decodes something it misreads.
-3. **The schema.** `deploy-prod.mjs` applies D1 migrations, then deploys. Until propagation ends, the previous code runs on the new schema.
+3. **The schema.** `deploy.mjs` applies D1 migrations, then deploys. Until propagation ends, the previous code runs on the new schema.
 
 Route chunks loaded after hydration are already handled: TanStack Router's `lazyRouteComponent` reloads once (sessionStorage-guarded) on a missing module, and every split route component goes through it.
 

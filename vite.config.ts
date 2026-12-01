@@ -165,11 +165,11 @@ export default defineConfig({
       "smoke:worker": { command: "node scripts/worker-smoke.mjs", cache: false },
       // The scanner runs first: the build must be the last thing before the
       // dry-run, because loading this config (any `vp run`) clears
-      // `.cloudflare/output` (see scripts/deploy-prod.mjs).
+      // `.cloudflare/output` (see scripts/deploy.mjs).
       verify: {
         command: [
           ...run([...LOCAL_ONLY_JUDGMENTS, "ci"]),
-          "node scripts/deploy-prod.mjs --dry-run",
+          "node scripts/deploy.mjs production --dry-run",
         ],
         cache: false,
       },

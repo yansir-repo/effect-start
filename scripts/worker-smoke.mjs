@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
  * The built Worker, booted locally: the exact `.cloudflare/output` that
- * `scripts/deploy-prod.mjs` uploads, under a real workerd (Miniflare), with a
+ * `scripts/deploy.mjs` uploads, under a real workerd (Miniflare), with a
  * real D1 that has every migration applied. Every other test runs modules;
  * this asks whether the artifact the deploy ships can start and answer.
  *
  * It runs inside `vp run ci`, right after `vp build` (so CI, `verify`, the
- * pre-push hook and the Workers Builds build step all run it before anything
+ * pre-push hook and the deploy workflow all run it before anything
  * is deployed). It is a plain script, not a Vitest file: `test` must pass on a
  * checkout with no build output.
  *

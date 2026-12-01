@@ -1,6 +1,6 @@
 /**
  * The built Worker under a local workerd (Miniflare): the exact
- * `.cloudflare/output` that `scripts/deploy-prod.mjs` uploads, with a fresh D1
+ * `.cloudflare/output` that `scripts/deploy.mjs` uploads, with a fresh D1
  * (every migration applied) in a temporary directory that `dispose` removes.
  * Shared by `worker-smoke.mjs` (Worker only, `dispatchFetch`) and
  * `perf-lab.mjs` (with the static assets served as the platform serves them,

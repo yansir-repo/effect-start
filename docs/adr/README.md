@@ -15,6 +15,7 @@ Every ADR has: **Status**, **Trigger** (the failure that forced the decision), *
 | [0007 First-load budget](0007-first-load-budget.md) | A route loads only its view; theme is a segment group; assets are immutable |
 | [0008 `/table` is fully server-rendered](0008-table-full-ssr.md) | Pages are bounded, so the table renders every row, on the server too |
 | [0009 Two builds coexist](0009-two-builds-coexist.md) | Stale documents and contracts reload once; migrations are expand/contract, proven on the previous build |
+| [0010 Staging gate](0010-staging-gate.md) | One build; staging deploy + E2E before production, from GitHub Actions |
 
 ## Generated (do not edit)
 

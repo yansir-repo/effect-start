@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import config, { JUDGMENTS, LOCAL_ONLY_JUDGMENTS } from "../vite.config.ts";
 
@@ -77,16 +78,40 @@ describe("the gate", () => {
 
   it("verify's dry-run checks the build verify just made", () => {
     const steps = commands("verify");
-    expect(steps.at(-1)).toBe("node scripts/deploy-prod.mjs --dry-run");
+    expect(steps.at(-1)).toBe("node scripts/deploy.mjs production --dry-run");
     expect(invoked(steps.at(-2) ?? "")).toEqual(["ci"]);
   });
 
-  it("no task deploys: production is Workers Builds' `node scripts/deploy-prod.mjs` alone", () => {
+  it("no task deploys: deploys run only in the deploy workflow, and only dry here", () => {
     for (const name of Object.keys(tasks)) {
       for (const step of commands(name)) {
         expect(step, name).not.toMatch(/\bcf deploy\b/);
-        if (step.includes("deploy-prod.mjs")) expect(step, name).toMatch(/--dry-run/);
+        if (step.includes("deploy.mjs")) expect(step, name).toMatch(/--dry-run/);
       }
     }
+  });
+
+  it("production deploys only after staging passed, from one build (ADR 0010)", () => {
+    const workflow = readFileSync(
+      new URL("../.github/workflows/verify.yml", import.meta.url),
+      "utf8",
+    );
+    const job = workflow.slice(workflow.indexOf("\n  deploy:"));
+    const order = [
+      "vp run check:skew",
+      "vp run ci",
+      "node scripts/deploy.mjs staging",
+      "verify-deployed.mjs staging",
+      "playwright test",
+      "node scripts/deploy.mjs production",
+      "verify-deployed.mjs production",
+    ].map((step) => [step, job.indexOf(step)] as const);
+    for (const [step, at] of order) expect(at, `deploy job runs ${step}`).toBeGreaterThan(0);
+    const positions = order.map(([, at]) => at);
+    expect(positions, "in this order").toEqual([...positions].sort((a, b) => a - b));
+    // One build: nothing between the build and the last deploy loads the config.
+    const afterBuild = job.slice(job.indexOf("vp run ci") + "vp run ci".length);
+    expect(afterBuild).not.toMatch(/\bvp (run|build)\b/);
+    expect(job).toMatch(/needs: \[static, e2e\]/);
   });
 });
