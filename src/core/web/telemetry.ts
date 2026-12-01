@@ -10,7 +10,7 @@ import {
 
 /**
  * Browser telemetry: Web Vitals and uncaught errors/rejections, encoded
- * through `TelemetryEvent` (`src/shared/telemetry.ts`), the schema the route
+ * through `TelemetryEvent` (`src/core/shared/telemetry.ts`), the schema the route
  * decodes with. An error reports its class and its script position, never
  * its message or the rejection's text: either can quote a task title.
  */

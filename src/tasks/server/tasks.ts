@@ -12,7 +12,7 @@ import {
   type TaskFilter,
   type TaskPage,
 } from "../shared/tasks.ts";
-import { traced } from "../../core/server/telemetry.ts";
+import { traced } from "./telemetry.ts";
 import { CurrentUser } from "../../core/server/user.ts";
 
 /**
@@ -57,7 +57,7 @@ const PageQuery = Schema.Struct({ owner: Schema.String, ...TaskQuery.fields });
 
 /**
  * The query's predicate, built once for both the page and the fallback count.
- * It is the SQL side of `matchesQuery` in `src/shared/query.ts`; the two are
+ * It is the SQL side of `matchesQuery` in `src/tasks/shared/query.ts`; the two are
  * proven equal by `tasks.test.ts` against SQLite.
  */
 const whereFor = (sql: SqlClient.SqlClient, query: typeof PageQuery.Type) =>

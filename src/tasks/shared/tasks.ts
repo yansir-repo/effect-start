@@ -147,20 +147,6 @@ export const sameQuery = (a: TaskFilter, b: TaskFilter): boolean =>
 export const sameShown = Schema.toEquivalence(Task.mapFields(Struct.omit(["version"])));
 
 /**
- * The newest of several server snapshots of one row. Every write increments
- * the row's `version` on the server, so the highest version is the latest
- * state this client has seen, whichever response carried it.
- */
-export const newestTask = (snapshots: ReadonlyArray<Task | undefined>): Task | undefined =>
-  snapshots.reduce<Task | undefined>(
-    (newest, next) =>
-      next === undefined || (newest !== undefined && newest.version >= next.version)
-        ? newest
-        : next,
-    undefined,
-  );
-
-/**
  * Domain failures are a closed tagged union. The client branches on `_tag`;
  * it never has to match on human-readable message text.
  */

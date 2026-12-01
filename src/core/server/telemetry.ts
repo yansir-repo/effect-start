@@ -1,9 +1,5 @@
 import { Cause, Effect, Exit, Layer, Option, Tracer } from "effect";
-import {
-  SPAN_ATTRIBUTE_KEYS,
-  TELEMETRY_NAMESPACE,
-  type SpanAttributes,
-} from "../shared/telemetry.ts";
+import { TELEMETRY_NAMESPACE, type SpanAttributes } from "../shared/telemetry.ts";
 
 /**
  * Server spans as structured logs. Every Effect span in a request — the RPC
@@ -30,8 +26,6 @@ import {
  * queries by.
  */
 
-const allowed: ReadonlySet<string> = new Set<string>(SPAN_ATTRIBUTE_KEYS);
-
 /** A `_tag` is an identifier by convention, not by type; the pattern makes it one. */
 const TAG = /^[A-Za-z][\w]{0,63}$/;
 
@@ -48,7 +42,7 @@ const outcome = (exit: Exit.Exit<unknown, unknown>): string => {
   return Cause.hasDies(exit.cause) ? "defect" : "interrupted";
 };
 
-const attributes = (span: Tracer.Span) =>
+const attributes = (span: Tracer.Span, allowed: ReadonlySet<string>) =>
   Object.fromEntries(
     [...span.attributes].filter(
       ([key, value]) =>
@@ -58,13 +52,18 @@ const attributes = (span: Tracer.Span) =>
   );
 
 /** One span's log line. Exported for the tests; the tracer is its only caller in the Worker. */
-export const spanLine = (span: Tracer.Span, endTime: bigint, exit: Exit.Exit<unknown, unknown>) => {
+export const spanLine = (
+  span: Tracer.Span,
+  endTime: bigint,
+  exit: Exit.Exit<unknown, unknown>,
+  allowed: ReadonlySet<string>,
+) => {
   const parent = Option.getOrUndefined(span.parent);
   const startTime = span.status.startTime;
   return {
     event: span.name,
     [TELEMETRY_NAMESPACE]: {
-      ...attributes(span),
+      ...attributes(span, allowed),
       traceId: span.traceId,
       spanId: span.spanId,
       ...(parent === undefined ? {} : { parentSpanId: parent.spanId }),
@@ -76,33 +75,47 @@ export const spanLine = (span: Tracer.Span, endTime: bigint, exit: Exit.Exit<unk
 
 class LoggedSpan extends Tracer.NativeSpan {
   readonly #emit: (line: ReturnType<typeof spanLine>) => void;
+  readonly #allowed: ReadonlySet<string>;
   constructor(
     options: Parameters<Tracer.Tracer["span"]>[0],
     emit: (line: ReturnType<typeof spanLine>) => void,
+    allowed: ReadonlySet<string>,
   ) {
     super({ ...options, parent: Option.filter(options.parent, (p) => p._tag === "Span") });
     this.#emit = emit;
+    this.#allowed = allowed;
   }
   override end(endTime: bigint, exit: Exit.Exit<unknown, unknown>): void {
     super.end(endTime, exit);
-    if (this.sampled) this.#emit(spanLine(this, endTime, exit));
+    if (this.sampled) this.#emit(spanLine(this, endTime, exit, this.#allowed));
   }
 }
 
-export const spanTracer = (emit: (line: ReturnType<typeof spanLine>) => void): Tracer.Tracer =>
-  Tracer.make({ span: (options) => new LoggedSpan(options, emit) });
-
-/** Workers Logs indexes a logged object's fields; one line per ended span. */
-export const SpanLogger = Layer.succeed(
-  Tracer.Tracer,
-  spanTracer((line) => console.log(line)),
-);
+export const spanTracer = (
+  emit: (line: ReturnType<typeof spanLine>) => void,
+  allowedKeys: ReadonlyArray<string>,
+): Tracer.Tracer => {
+  const allowed = new Set(allowedKeys);
+  return Tracer.make({ span: (options) => new LoggedSpan(options, emit, allowed) });
+};
 
 /**
- * Name a service operation. `attributes` is the allowlist's type, so an
- * unlisted key (a title, an owner) is a compile error here, not a runtime drop.
+ * Workers Logs indexes a logged object's fields; one line per ended span,
+ * keeping only `allowedKeys` among the span's attributes (the app's list).
  */
-export const traced =
-  (name: string, attributes: SpanAttributes = {}) =>
+export const spanLogger = (allowedKeys: ReadonlyArray<string>) =>
+  Layer.succeed(
+    Tracer.Tracer,
+    spanTracer((line) => console.log(line), allowedKeys),
+  );
+
+/**
+ * Name a service operation, typed by a domain's attribute keys: a domain binds
+ * `tracedWith<ItsKey>()` once, so an unlisted key (a title, an owner) is a
+ * compile error where the span is named, not a runtime drop.
+ */
+export const tracedWith =
+  <K extends string>() =>
+  (name: string, attributes?: SpanAttributes<K>) =>
   <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-    Effect.withSpan(self, name, { attributes });
+    Effect.withSpan(self, name, attributes === undefined ? {} : { attributes });

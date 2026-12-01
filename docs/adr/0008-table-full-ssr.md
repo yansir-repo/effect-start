@@ -2,7 +2,7 @@
 
 Status: accepted · supersedes [ADR 0002](0002-table-data-only-ssr.md)
 Trigger: ADR 0002's removal condition holds. A page is at most 100 rows (`TaskFilter.pageSize`), so the table can render all of them, and the client-only table was the one measured load problem.
-Rule: [AGENTS.md › Boundaries](../../AGENTS.md) · code: `src/routes/table.tsx`, `src/web/TaskTable.tsx` · enforced: `src/shared/tasks.test.ts` ("page size bound") fails if `TaskFilter.pageSize` admits more rows than this decision was measured at
+Rule: [AGENTS.md › Boundaries](../../AGENTS.md) · code: `src/routes/table.tsx`, `src/tasks/web/TaskTable.tsx` · enforced: `src/tasks/shared/tasks.test.ts` ("page size bound") fails if `TaskFilter.pageSize` admits more rows than this decision was measured at
 
 ## Context
 

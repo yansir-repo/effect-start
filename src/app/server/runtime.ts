@@ -4,6 +4,7 @@ import { env } from "cloudflare:workers";
 import type { TaskFilter, TaskPage } from "../../tasks/shared/tasks.ts";
 import { requireUser, type AccessDenied } from "../../core/server/access.ts";
 import { requestEnvironment } from "../../core/server/environment.ts";
+import { SPAN_ATTRIBUTE_KEYS } from "../telemetry.ts";
 import { listAllTasks, listTasks } from "../../tasks/server/tasks.ts";
 import type { CurrentUser, User } from "../../core/server/user.ts";
 
@@ -14,7 +15,7 @@ import type { CurrentUser, User } from "../../core/server/user.ts";
  * defined once, and every span in it reaches the same tracer.
  */
 export const requestLayer = (user: User): Layer.Layer<SqlClient.SqlClient | CurrentUser> =>
-  requestEnvironment(env.DB, user);
+  requestEnvironment(env.DB, user, SPAN_ATTRIBUTE_KEYS);
 
 /**
  * The executable edge: the one place in the Worker where an Effect program

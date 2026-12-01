@@ -10,7 +10,7 @@ import { recipes, slotRecipes } from "./theme/recipes.ts";
  * `@pandacss/preset-base`, which brings utilities and conditions, not tokens).
  *
  * Theme: `<html data-theme="light|dark|system">` (set before paint by
- * `src/web/theme.ts`) chooses `color-scheme`; every color is one `light-dark()`
+ * `src/core/web/theme.ts`) chooses `color-scheme`; every color is one `light-dark()`
  * pair, so light and dark are one fact per token. `_dark` is the same
  * predicate for the rare style that is not a color.
  */

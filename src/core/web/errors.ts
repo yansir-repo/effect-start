@@ -45,9 +45,3 @@ export const failureMessage = (
     ? String(error.message)
     : fallback;
 };
-
-/** Failures that mean "your page is stale": refetch it, then explain. */
-export const isStale = (cause: Cause.Cause<unknown>): boolean => {
-  const tag = failureTag(cause);
-  return tag === "TaskConflict" || tag === "TaskNotFound";
-};

@@ -17,7 +17,8 @@ import type { ReactNode } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Toggle } from "@/components/ui/toggle";
 import { css, cx } from "styled-system/css";
-import { newestTask, sameShown, type Task, type TaskPage } from "../shared/tasks.ts";
+import { newest } from "../../core/shared/versioned.ts";
+import { sameShown, type Task, type TaskPage } from "../shared/tasks.ts";
 import { deleteTask, rowWriteState, setTaskLocked, toggleTask } from "./api.ts";
 
 /**
@@ -74,7 +75,7 @@ export function useTaskActions(task: Task, confirmed: Task | undefined, track: T
   const lock = useAtomSet(setTaskLocked(task.id), { mode: "promiseExit" });
   const writes = useAtomValue(rowWriteState(task.id));
   const provisional = task.id.startsWith("tmp:");
-  const known = newestTask([confirmed, ...writes.returned]);
+  const known = newest([confirmed, ...writes.returned]);
   const server =
     !writes.inFlight && known !== undefined && sameShown(task, known) ? known : undefined;
 

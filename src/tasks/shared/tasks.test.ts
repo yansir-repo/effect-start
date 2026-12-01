@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "@effect/vitest";
-import { CreateTaskInput, newestTask, sameShown, Task, TaskFilter } from "./tasks.ts";
+import { CreateTaskInput, sameShown, Task, TaskFilter } from "./tasks.ts";
 
 const task: Task = {
   id: "t1",
@@ -76,18 +76,6 @@ describe("Task", () => {
 describe("server snapshots of a row", () => {
   const v1 = task;
   const v2: Task = { ...task, done: true, version: 2 };
-  const v3: Task = { ...task, done: false, locked: true, version: 3 };
-
-  it("newestTask is the highest version, in any order, ignoring absent snapshots", () => {
-    for (const order of [
-      [v1, v2, v3],
-      [v3, v1, v2],
-      [undefined, v2, v3, undefined, v1],
-    ]) {
-      expect(newestTask(order)).toBe(v3);
-    }
-    expect(newestTask([undefined, undefined])).toBeUndefined();
-  });
 
   it("sameShown ignores version only", () => {
     // An optimistic toggle of v1 shows v2's state with v1's version.

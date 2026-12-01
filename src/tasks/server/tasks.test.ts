@@ -4,6 +4,7 @@ import { matchesQuery } from "../shared/query.ts";
 import { resolveQuery, type TaskFilter } from "../shared/tasks.ts";
 import { listTasks } from "./tasks.ts";
 import { migratedDatabase, testRequestLayer } from "../../core/server/testing/sqlite.ts";
+import { TASK_SPAN_ATTRIBUTE_KEYS } from "./telemetry.ts";
 
 /**
  * The SQL predicate (`whereFor` + `ORDER BY`) and the client predicate
@@ -34,7 +35,8 @@ let owners = 0;
 
 describe("listTasks ≡ matchesQuery", () => {
   const db = migratedDatabase();
-  const layer = (owner: string) => testRequestLayer(db, { id: owner, kind: "person" });
+  const layer = (owner: string) =>
+    testRequestLayer(db, { id: owner, kind: "person" }, TASK_SPAN_ATTRIBUTE_KEYS);
 
   it.effect.prop("the server page is the client's filter, in the same order", [Case], ([sample]) =>
     Effect.gen(function* () {

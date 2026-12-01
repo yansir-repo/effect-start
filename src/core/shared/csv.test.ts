@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { csvCell } from "./csv.ts";
+import { csvCell, toCsv } from "./csv.ts";
 
 describe("csvCell", () => {
   it("neutralizes spreadsheet formulas", () => {
@@ -13,5 +13,11 @@ describe("csvCell", () => {
     expect(csvCell("a,b")).toBe('"a,b"');
     expect(csvCell('say "hi"')).toBe('"say ""hi"""');
     expect(csvCell("line1\r\nline2")).toBe('"line1\r\nline2"');
+  });
+});
+
+describe("toCsv", () => {
+  it("puts every cell, header included, through csvCell", () => {
+    expect(toCsv(["a", "=b"], [["1,2", "+3"]])).toBe(`a,'=b\n"1,2",'+3`);
   });
 });

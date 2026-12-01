@@ -3,7 +3,7 @@ import { createTask, deleteTask, listTasks, setTaskLocked, toggleTask } from "./
 
 /**
  * RPC handlers: the service functions, unchanged. Their `CurrentUser` and
- * `SqlClient` come from `requestLayer` (`src/server/rpc-server.ts`), so this
+ * `SqlClient` come from `requestLayer` (`src/app/server/rpc-server.ts`), so this
  * module holds no request-scoped state and cannot pick an owner.
  */
 export const TasksHandlers = TasksRpcs.toLayer({

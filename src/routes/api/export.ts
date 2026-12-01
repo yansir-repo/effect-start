@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { runExport } from "../../app/server/runtime.ts";
-import { tasksToCsv } from "../../core/shared/csv.ts";
+import { tasksToCsv } from "../../tasks/shared/csv.ts";
 
 /** A non-RPC server route: a user's rows as a CSV download. */
 export const Route = createFileRoute("/api/export")({

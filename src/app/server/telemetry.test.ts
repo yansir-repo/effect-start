@@ -1,12 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  SPAN_ATTRIBUTE_KEYS,
-  TELEMETRY_KEYS,
-  type SpanAttributes,
-} from "../../core/shared/telemetry.ts";
+import type { SpanAttributes } from "../../core/shared/telemetry.ts";
+import type { TaskSpanAttributeKey } from "../../tasks/server/telemetry.ts";
+import { traced } from "../../tasks/server/telemetry.ts";
+import { SPAN_ATTRIBUTE_KEYS, TELEMETRY_KEYS } from "../telemetry.ts";
 import { receiveBeacon } from "../../core/server/beacon.ts";
 import { rpcWebHandler } from "./rpc-server.ts";
-import { traced } from "../../core/server/telemetry.ts";
 import { migratedDatabase, testRequestLayer } from "../../core/server/testing/sqlite.ts";
 
 /**
@@ -47,7 +45,7 @@ describe("server spans", () => {
        VALUES ('t-1', ?, ?, '2026-12-31T00:00:00.000Z', 'low', 0, 0, 3, '2026-01-01T00:00:00.000Z')`,
     ).run(ME.id, TITLE);
     const lines = logged();
-    const rpc = rpcWebHandler(testRequestLayer(db, ME));
+    const rpc = rpcWebHandler(testRequestLayer(db, ME, SPAN_ATTRIBUTE_KEYS));
     const response = await rpc.handler(rpcCall("ToggleTask", { id: "t-1", expectedVersion: 1 }));
     const body = await response.text();
     await rpc.dispose();
@@ -81,10 +79,10 @@ describe("server spans", () => {
 
   it("a span attribute outside the allowlist does not compile", () => {
     // @ts-expect-error `title` is not a span attribute key
-    const title: SpanAttributes = { title: TITLE };
+    const title: SpanAttributes<TaskSpanAttributeKey> = { title: TITLE };
     // @ts-expect-error `owner` is not a span attribute key
     traced("tasks.test", { owner: ME.id });
-    const ok: SpanAttributes = { taskId: "t-1", expectedVersion: 1 };
+    const ok: SpanAttributes<TaskSpanAttributeKey> = { taskId: "t-1", expectedVersion: 1 };
     expect(
       Object.keys(ok).every((key) => (SPAN_ATTRIBUTE_KEYS as ReadonlyArray<string>).includes(key)),
     ).toBe(true);

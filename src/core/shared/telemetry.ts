@@ -2,9 +2,9 @@ import { Schema } from "effect";
 
 /**
  * What this application may tell its logs, in one place. Three emitters share
- * it: the browser beacon (`src/web/telemetry.ts`), the beacon route that
+ * it: the browser beacon (`src/core/web/telemetry.ts`), the beacon route that
  * validates it (`src/routes/api/telemetry.ts`) and the server span logger
- * (`src/server/telemetry.ts`). The operator's reader (`scripts/observe.mjs`)
+ * (`src/core/server/telemetry.ts`). The operator's reader (`scripts/observe.mjs`)
  * projects exactly `TELEMETRY_KEYS`, so a field can be neither emitted unread
  * nor read unemitted.
  *
@@ -69,23 +69,19 @@ export const beaconEvent = (event: TelemetryEvent) => `browser.${event._tag}` as
 export const SPAN_FIELDS = ["traceId", "spanId", "parentSpanId", "durationMs", "outcome"] as const;
 
 /**
- * The span attributes a server span may log. `SpanAttributes` is this list's
- * type, so a service span with an unlisted key does not compile; spans the
- * libraries open (RPC, SQL) are filtered by the same list at run time.
- *
- * `rpc.method` is Effect RPC's own attribute (the RPC tag).
+ * The span attributes the core itself sets. `rpc.method` is Effect RPC's own
+ * attribute (the RPC tag). A domain declares its own keys next to its service
+ * (`src/tasks/server/telemetry.ts`) and the app composes the list a request's
+ * span logger keeps (`src/app/telemetry.ts`): an attribute outside that list
+ * does not compile where it is set (`tracedWith`) and is dropped from spans the
+ * libraries open (RPC, SQL).
  */
-export const SPAN_ATTRIBUTE_KEYS = [
-  "rpc.method",
-  "taskId",
-  "commandId",
-  "expectedVersion",
-  "locked",
-  "page",
-  "pageSize",
-] as const;
-export type SpanAttributeKey = (typeof SPAN_ATTRIBUTE_KEYS)[number];
-export type SpanAttributes = Readonly<Partial<Record<SpanAttributeKey, string | number | boolean>>>;
+export const CORE_SPAN_ATTRIBUTE_KEYS = ["rpc.method"] as const;
+
+/** Span attributes over a key list: an unlisted key is a type error. */
+export type SpanAttributes<K extends string> = Readonly<
+  Partial<Record<K, string | number | boolean>>
+>;
 
 /** A beacon's fields, read off the schema (the `_tag` is the line's `event`). */
 const BEACON_KEYS = [
@@ -99,7 +95,10 @@ const BEACON_KEYS = [
 /** The nested object every log line carries its fields in: `{ event, effectStart: {…} }`. */
 export const TELEMETRY_NAMESPACE = "effectStart";
 
-/** Every key a log line's `effectStart` object may hold: what the operator's reader projects. */
-export const TELEMETRY_KEYS: ReadonlyArray<string> = [
-  ...new Set([...SPAN_FIELDS, ...SPAN_ATTRIBUTE_KEYS, ...BEACON_KEYS]),
+/**
+ * Every key a log line's `effectStart` object may hold, given the span
+ * attribute keys the app allows: what the operator's reader projects.
+ */
+export const telemetryKeys = (spanAttributeKeys: ReadonlyArray<string>): ReadonlyArray<string> => [
+  ...new Set([...SPAN_FIELDS, ...spanAttributeKeys, ...BEACON_KEYS]),
 ];

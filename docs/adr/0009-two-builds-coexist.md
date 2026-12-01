@@ -2,7 +2,7 @@
 
 Status: accepted
 Trigger: on the 2026-12-01 deploy, requests for a new asset alternated 200 / 404 for minutes; the 404s were the previous version answering, with a page that referenced the previous CSS.
-Rule: [AGENTS.md › Boundaries, Data](../../AGENTS.md) · code: `src/shared/contract-version.ts`, `src/routes/api/rpc.ts`, `src/web/api.ts`, `src/web/stale-build.ts`, `scripts/check-skew.mjs`
+Rule: [AGENTS.md › Boundaries, Data](../../AGENTS.md) · code: `src/core/shared/contract-version.ts`, `src/routes/api/rpc.ts`, `src/tasks/web/api.ts`, `src/core/web/stale-build.ts`, `scripts/check-skew.mjs`
 
 ## Context
 
@@ -22,7 +22,7 @@ Each seam tolerates the other build, by construction:
 2. **RPC:** every browser request carries `x-rpc-contract`, a hash of `docs/rpc-contract.json` injected at build time (`vite.config.ts`), so only a real contract change counts. The RPC route answers another contract with `409` and its own hash before decoding anything; the client transport reloads once (like a 401) and the call never settles. Requests without the header (scripts, the E2E's machine client, the smoke) are not judged.
 3. **Schema:** migrations are **expand/contract**. A migration may add (tables, indexes, nullable or defaulted columns); it may not drop, rename or tighten anything the previous release reads or writes. A contraction ships one release after the code that stopped using it. `scripts/check-skew.mjs` (`vp run check:skew`, in `verify` and the deploy workflow) proves it: when `migrations/` changed, it builds the previous release in a worktree and runs that release's own smoke on this commit's migrations.
 
-Both reloads go through one rule, `reloadOnce(scope, token)` (`src/web/errors.ts`): a tab reloads at most once per token, because during propagation a reload can land on the old build again. The inline guard is `reloadOnce` inlined from its source; the smoke runs the minified, rendered guard alone to prove it stays self-contained.
+Both reloads go through one rule, `reloadOnce(scope, token)` (`src/core/web/errors.ts`): a tab reloads at most once per token, because during propagation a reload can land on the old build again. The inline guard is `reloadOnce` inlined from its source; the smoke runs the minified, rendered guard alone to prove it stays self-contained.
 
 ## Alternatives rejected
 

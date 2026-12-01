@@ -2,7 +2,6 @@ import { Schema, SchemaTransformation } from "effect";
 import { Rpc } from "effect/rpc";
 import { describe, expect, it } from "@effect/vitest";
 import { opaquePositions } from "./opaque.ts";
-import { TasksRpcs } from "../../tasks/shared/rpc.ts";
 
 /** A string on the type side whose encoded side is Unknown. */
 const StringFromUnknown = Schema.Unknown.pipe(
@@ -22,10 +21,6 @@ const Tree: Schema.Codec<Tree> = Schema.Struct({
 });
 
 describe("opaquePositions", () => {
-  it("the shipped contract has none", () => {
-    expect(opaquePositions(TasksRpcs.requests.values())).toEqual([]);
-  });
-
   it("refuses Unknown/Any in every wire position, nested or not", () => {
     expect(
       opaquePositions([

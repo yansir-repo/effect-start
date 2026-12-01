@@ -10,7 +10,7 @@ import type { CurrentUser } from "../../core/server/user.ts";
  * The Effect RPC server as a web handler over one request's environment
  * (`requestLayer` in the Worker, the SQLite one in tests). Its per-call span
  * (`rpc.ToggleTask`, attribute `rpc.method`) ends in that environment's span
- * logger (`src/server/telemetry.ts`), with the service spans as its children.
+ * logger (`src/core/server/telemetry.ts`), with the service spans as its children.
  */
 export const rpcWebHandler = (environment: Layer.Layer<SqlClient.SqlClient | CurrentUser>) =>
   HttpRouter.toWebHandler(

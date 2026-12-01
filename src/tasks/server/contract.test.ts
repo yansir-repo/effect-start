@@ -5,6 +5,7 @@ import { RpcTest } from "effect/rpc";
 import { TasksRpcs } from "../shared/rpc.ts";
 import { TasksHandlers } from "./handlers.ts";
 import { migratedDatabase, testRequestLayer } from "../../core/server/testing/sqlite.ts";
+import { TASK_SPAN_ATTRIBUTE_KEYS } from "./telemetry.ts";
 
 /**
  * The write contract, as a manifest. Each write RPC declares how it is called,
@@ -114,7 +115,9 @@ describe("write contract", () => {
   ) =>
     Effect.flatMap(makeClient(), program).pipe(
       Effect.scoped,
-      Effect.provide(TasksHandlers.pipe(Layer.provideMerge(testRequestLayer(db, ME)))),
+      Effect.provide(
+        TasksHandlers.pipe(Layer.provideMerge(testRequestLayer(db, ME, TASK_SPAN_ATTRIBUTE_KEYS))),
+      ),
     );
 
   /** Run a call expected to be refused with `tag`, and prove it changed nothing. */

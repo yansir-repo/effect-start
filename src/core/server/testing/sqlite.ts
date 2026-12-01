@@ -51,4 +51,6 @@ export const d1Over = (db: DatabaseSync): D1Database => {
 export const testRequestLayer = (
   db: DatabaseSync,
   user: User,
-): Layer.Layer<SqlClient.SqlClient | CurrentUser> => requestEnvironment(d1Over(db), user);
+  spanAttributeKeys: ReadonlyArray<string>,
+): Layer.Layer<SqlClient.SqlClient | CurrentUser> =>
+  requestEnvironment(d1Over(db), user, spanAttributeKeys);

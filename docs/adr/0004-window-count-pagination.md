@@ -2,7 +2,7 @@
 
 Status: accepted (since `1879790`)
 Trigger: rows and total read by two statements can describe two different tables.
-Rule: [AGENTS.md › Boundaries › Pagination total](../../AGENTS.md) · code: `pageQuery` / `listTasks` in `src/server/tasks.ts`; proof: `src/server/tasks.test.ts` (`total` equals the reference count)
+Rule: [AGENTS.md › Boundaries › Pagination total](../../AGENTS.md) · code: `pageQuery` / `listTasks` in `src/tasks/server/tasks.ts`; proof: `src/tasks/server/tasks.test.ts` (`total` equals the reference count)
 
 ## Failure model
 
