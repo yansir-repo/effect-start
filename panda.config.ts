@@ -1,5 +1,6 @@
 import { defineConfig } from "@pandacss/dev";
 import base from "@pandacss/preset-base";
+import { chosenThemeOption } from "./src/web/theme.ts";
 import { recipes, slotRecipes } from "./theme/recipes.ts";
 
 /**
@@ -52,7 +53,7 @@ export default defineConfig({
        * A toggle is on when pressed (a button), current (a link) or, for a theme
        * option, the theme `<html data-theme>` holds (right from first paint).
        */
-      on: "&:is([aria-pressed=true], [data-pressed], [aria-current=page], [data-theme=light] [data-theme-option=light], [data-theme=dark] [data-theme-option=dark], [data-theme=system] [data-theme-option=system])",
+      on: `&:is([aria-pressed=true], [data-pressed], [aria-current=page], ${chosenThemeOption})`,
       /** Inside a section whose page answers another URL than the current one. */
       switching: "[data-switching] &",
       /** A `tmp:` row, not on the server yet. */

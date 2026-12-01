@@ -11,13 +11,23 @@ export const THEMES: ReadonlyArray<Theme> = ["light", "dark", "system"];
 const KEY = "theme";
 
 const parse = (value: string | null | undefined): Theme =>
-  value === "light" || value === "dark" ? value : "system";
+  THEMES.find((theme) => theme === value) ?? "system";
 
 /**
  * Runs in `<head>` before the body paints, so the first frame already has the
- * stored theme. SSR renders `data-theme="system"`, which this overwrites.
+ * stored theme. SSR renders `data-theme="system"`, which this overwrites. It
+ * is `parse` in inline form, over the same `THEMES`.
  */
-export const themeBootScript = `document.documentElement.dataset.theme=(function(v){return v==="light"||v==="dark"?v:"system"})(localStorage.getItem("${KEY}"))`;
+export const themeBootScript = `document.documentElement.dataset.theme=(function(v){return ${JSON.stringify(THEMES)}.indexOf(v)>=0?v:"system"})(localStorage.getItem("${KEY}"))`;
+
+/**
+ * A theme option (`data-theme-option`) is chosen when `<html data-theme>`
+ * holds its value: a selector over `THEMES`, so the stylesheet and the boot
+ * script agree on the set (the `on` condition in `panda.config.ts`).
+ */
+export const chosenThemeOption = THEMES.map(
+  (theme) => `[data-theme=${theme}] [data-theme-option=${theme}]`,
+).join(", ");
 
 export const currentTheme = (): Theme => parse(document.documentElement.dataset.theme);
 
