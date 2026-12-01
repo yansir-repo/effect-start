@@ -6,6 +6,7 @@ import { button, toggle } from "styled-system/recipes";
 import appCss from "../app.css?url";
 import { LOCALE } from "../shared/locale.ts";
 import { statusPage } from "../web/RouteStates.tsx";
+import { useHydrated } from "../web/hydrated.ts";
 import { themeBootScript } from "../web/theme.ts";
 import { ThemeToggle } from "../web/ThemeToggle.tsx";
 
@@ -38,10 +39,18 @@ function RootDocument(): ReactNode {
   useEffect(() => {
     void import("../web/telemetry.ts").then((module) => module.initTelemetry());
   }, []);
+  // The document says when it is interactive (`scripts/perf-lab.mjs` waits
+  // for it): the same fact as `useHydrated`, not a second state.
+  const hydrated = useHydrated();
   return (
     // `data-theme` is rewritten by the boot script before paint; the server
     // cannot know the stored preference, hence the hydration exception.
-    <html lang={LOCALE} data-theme="system" suppressHydrationWarning>
+    <html
+      lang={LOCALE}
+      data-theme="system"
+      data-hydrated={hydrated || undefined}
+      suppressHydrationWarning
+    >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
         <HeadContent />

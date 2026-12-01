@@ -2,7 +2,7 @@
 
 Status: accepted
 Trigger: `/` shipped TanStack Table + Virtual and every page shipped a popover stack for the theme menu; fingerprinted assets were revalidated on every visit.
-Rule: [AGENTS.md › Boundaries, UI](../../AGENTS.md) · code: `src/routes/index.tsx`, `src/routes/table.tsx`, `src/web/TaskList.tsx`, `src/web/ThemeToggle.tsx`, `public/_headers`
+Rule: [AGENTS.md › Boundaries, UI](../../AGENTS.md) · code: `src/routes/index.tsx`, `src/routes/table.tsx`, `src/web/TaskList.tsx`, `src/web/ThemeToggle.tsx`, `public/_headers` · enforced: `scripts/bundle-budget.mjs` in `vp run ci` · measured: `scripts/perf-lab.mjs`
 
 ## Context
 
@@ -16,6 +16,12 @@ Measured on the client build (gzip -9, Start's route preload manifest): `/` prel
 
 Result: `/` preloads 242.3 KB (−37.3 KB, −13.3%); a repeat visit requests no chunk.
 
+## Enforcement
+
+The three causes above are instances of one class: something every page did not need reached a page's first load. Fixing each instance does not stop the next, so the class is gated. `scripts/bundle-budget.mjs` runs in `vp run ci` after the build: for every page route it sums gzip of what Start preloads for that route and its ancestors (the build's own `tsrStartManifest`, not a re-derived graph) and fails above `BUDGET_KB`. Every page route must have a budget, and every budget a route. The headroom (≈ 7 KB) is below the regressions this ADR removed (22 KB, 15 KB): re-adding the table import to `TaskBoard` fails it (`/` 242.7 → 254.8 KB > 250).
+
+Timings vary by machine, so they are measured, not gated: `scripts/perf-lab.mjs` runs the build under workerd with its assets behind a gzip proxy, in Chrome with applied throttling (Lighthouse's mobile constants), and reports FCP, LCP, pre-hydration blocking time and `hydrated` (`<html data-hydrated>`, from `useHydrated`) per route. Lighthouse's default simulated throttling is not used for decisions here: it counts `modulepreload`s as LCP dependencies, so it reported an SSR page's LCP at 2.4–3.1 s that applied throttling measures at 1.4 s.
+
 ## Alternatives rejected
 
 - **`React.lazy` for the table inside `TaskBoard`.** The chunk would load after render, a waterfall; and `TaskBoard` would still name every view.
@@ -28,3 +34,4 @@ Result: `/` preloads 242.3 KB (−37.3 KB, −13.3%); a repeat visit requests no
 - (1) holds as long as views have disjoint heavy dependencies; if every view needs the same libraries, a plain prop is no longer buying anything (but costs nothing either).
 - (2) stops holding if the theme gains options that do not fit a segmented row; then a menu returns, and its machine should be loaded on first open.
 - (3) stops holding if asset names stop being content hashes (Vite `build.rollupOptions.output` naming without `[hash]`); then the header must go.
+- The budget gate reads Start's route manifest; if Start stops emitting it, read each route's preloads from its rendered HTML instead. The gate itself goes only if pages stop sharing first-load JS through routes.

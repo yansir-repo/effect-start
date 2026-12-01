@@ -88,8 +88,9 @@ vp run test                       # unit tests, incl. the SQL ≡ client-filter 
 vp run check:contract             # no Unknown/Any in the RPC schemas; wire snapshot matches docs/rpc-contract.json
 vp run check:boundaries           # source policy: Effect.run*, createServerFn, no zod, no literal colors or [raw] styles, cx()/css() only, no Tailwind/Radix
 vp run check:effect               # native effect-scan, strict: 0 errors, 0 warnings (local only)
-vp run ci                         # CI gate: every judgment above except check:effect, then the build, then the built Worker's smoke
+vp run ci                         # CI gate: every judgment above except check:effect, then the build, its per-route JS budget, then the built Worker's smoke
 vp run verify                     # check:effect, then ci, then the deploy dry-run on that build
+vp build && node scripts/perf-lab.mjs  # lab timings per route (FCP, LCP, blocking, hydrated), slow 4G + 4× CPU; not a gate
 ```
 
 **Git hooks** (installed by `postinstall` through `vp config --hooks` into `.vite-hooks/`): `pre-commit` runs `vp staged` (format + lint the staged files, fixing what it can); `pre-push` is `vp run verify`: every CI judgment, the build (with its client-bundle boundary check), **the strict effect-scan** and the deploy dry-run, so a push cannot pass what CI fails, and the scanner CI cannot install still gates every push. `git push --no-verify` skips it; nothing remote catches that. Opt out per clone with `git config vp.hooks.disabled true`.
@@ -211,7 +212,7 @@ migrations/                D1 schema + owner + CAS + owner-required migrations +
 scripts/check-contract.mjs RPC snapshot gate
 scripts/check-boundaries.mjs createServerFn / Effect.run* source policy
 .github/workflows/verify.yml static + local E2E CI
-scripts/                   db-local, access-env, worker-smoke (the built Worker), deploy-prod, Playwright E2E, effect gate
+scripts/                   db-local, access-env, built-worker (shared boot) + worker-smoke, bundle-budget, perf-lab, deploy-prod, Playwright E2E, effect gate
 src/server/contract.test.ts the write contract: manifest + generated refusals
 src/gate.test.ts           the gate's shape, as properties of vite.config.ts
 ```

@@ -27,6 +27,8 @@ test("theme: dark is stored, restored before paint on reload, and stays accessib
   await page.reload({ waitUntil: "domcontentloaded" });
   expect(await theme(), "the stored theme is applied on load").toBe("dark");
   await expect(page.getByRole("radio", { name: "Dark" }), "the chosen segment").toBeChecked();
+  await expect(page.locator("html[data-hydrated]")).toHaveCount(1);
+  expect(await theme(), "the root's post-hydration render keeps the stored theme").toBe("dark");
   expect(await background(), "dark changes the background token").not.toBe(light);
   expect(await criticalViolations(page), "dark mode").toEqual([]);
 });
