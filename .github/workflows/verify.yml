@@ -97,6 +97,11 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ steps.playwright.outputs.version }}-webkit
+      # In the foreground: ~30 s (browser from the cache, system libraries from
+      # apt). As a background process beside the lanes it never finished; the
+      # timeout keeps a stuck apt from holding the deploy.
+      - name: WebKit and its system libraries
+        run: timeout 300 pnpm exec playwright install --with-deps webkit
       - name: Build once, snapshot it
         # Checks below load vite.config.ts, which clears .cloudflare/output;
         # every deploy reads this snapshot instead (EFFECT_START_OUTPUT).
@@ -107,10 +112,6 @@ jobs:
       - name: Checks ∥ staging (deploy, verify, E2E)
         run: |
           set +e
-          # WebKit installs beside both lanes, in this step: a process a step
-          # leaves running is ended with the step.
-          pnpm exec playwright install --with-deps webkit > "$RUNNER_TEMP/browsers.log" 2>&1 &
-          browsers=$!
           # Lane 1: the previous release on this schema, every judgment, the
           # budget and the smoke; ci rebuilds, and its build must be the snapshot.
           ( pnpm exec vp run check:skew && pnpm exec vp run ci \
@@ -119,7 +120,6 @@ jobs:
           # Lane 2: the snapshot on staging, proven in Chrome and WebKit.
           node scripts/deploy.mjs staging && node scripts/seed-remote.mjs staging \
             && node scripts/verify-deployed.mjs staging \
-            && { wait $browsers; installed=$?; cat "$RUNNER_TEMP/browsers.log"; [ "$installed" -eq 0 ]; } \
             && BASE_URL="$(node -e 'import("./cloudflare.config.ts").then((m) => console.log(m.TARGETS.staging.url))')" \
               pnpm exec playwright test --config scripts/e2e/playwright.config.ts
           staging=$?
