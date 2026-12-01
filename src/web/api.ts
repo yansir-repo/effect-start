@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Option, Schema } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { AsyncResult, Atom, AtomRpc } from "effect/reactivity";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import {
@@ -16,7 +16,12 @@ import {
   type TaskFilter,
   type TaskPage,
 } from "../shared/tasks.ts";
-import { reloadForAuth } from "./errors.ts";
+import {
+  CONTRACT_MISMATCH_STATUS,
+  RPC_CONTRACT,
+  RPC_CONTRACT_HEADER,
+} from "../shared/contract-version.ts";
+import { reloadForAuth, reloadOnce } from "./errors.ts";
 
 /** Abort a hung RPC after 15s; offline/slow networks surface as a normal error. */
 const fetchWithTimeout: typeof globalThis.fetch = (input, init) => {
@@ -40,12 +45,31 @@ const withAuthRedirect = <E, R>(client: HttpClient.HttpClient.With<E, R>) =>
       : Effect.void,
   );
 
+/**
+ * Every request names this build's contract. A refusal means the server runs
+ * another build: reload once to get it, and the call never settles. If this
+ * tab already reloaded for that server contract (a deploy still propagating),
+ * the refusal surfaces as a failed call instead of a reload loop.
+ */
+const withContract = <E, R>(client: HttpClient.HttpClient.With<E, R>) =>
+  HttpClient.tap(
+    HttpClient.mapRequest(client, HttpClientRequest.setHeader(RPC_CONTRACT_HEADER, RPC_CONTRACT)),
+    (response) => {
+      const server = response.headers[RPC_CONTRACT_HEADER];
+      return response.status === CONTRACT_MISMATCH_STATUS &&
+        server !== undefined &&
+        reloadOnce("rpc-contract", server)
+        ? Effect.never
+        : Effect.void;
+    },
+  );
+
 /** The browser's typed RPC client. */
 export class Api extends AtomRpc.Service<Api>()("Api", {
   group: TasksRpcs,
   protocol: RpcClient.layerProtocolHttp({
     url: "/api/rpc",
-    transformClient: (client) => withAuthRedirect(client),
+    transformClient: (client) => withContract(withAuthRedirect(client)),
   }).pipe(
     Layer.provide(
       FetchHttpClient.layer.pipe(

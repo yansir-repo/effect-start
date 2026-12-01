@@ -7,6 +7,7 @@ import appCss from "../app.css?url";
 import { LOCALE } from "../shared/locale.ts";
 import { statusPage } from "../web/RouteStates.tsx";
 import { useHydrated } from "../web/hydrated.ts";
+import { staleAssetScript } from "../web/stale-build.ts";
 import { themeBootScript } from "../web/theme.ts";
 import { ThemeToggle } from "../web/ThemeToggle.tsx";
 
@@ -52,6 +53,7 @@ function RootDocument(): ReactNode {
       suppressHydrationWarning
     >
       <head>
+        <script dangerouslySetInnerHTML={{ __html: staleAssetScript }} />
         <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
         <HeadContent />
       </head>

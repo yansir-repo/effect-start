@@ -12,12 +12,18 @@ export const isLocal = (base) => {
   }
 };
 
-/** Access service-token headers for deployed requests; empty locally. */
-export const accessHeaders = (base) => {
-  if (isLocal(base)) return {};
+/**
+ * The E2E service token: `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` from
+ * the environment (CI secrets) when both are set, else from the gitignored
+ * `.dev.vars` (a developer machine).
+ */
+export const serviceToken = () => {
+  if (process.env.CF_ACCESS_CLIENT_ID && process.env.CF_ACCESS_CLIENT_SECRET) {
+    return { id: process.env.CF_ACCESS_CLIENT_ID, secret: process.env.CF_ACCESS_CLIENT_SECRET };
+  }
   if (!fs.existsSync(DEV_VARS)) {
     throw new Error(
-      "Deployed requests need CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET in .dev.vars",
+      "Deployed requests need CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET in the environment or .dev.vars",
     );
   }
   const vars = {};
@@ -30,6 +36,13 @@ export const accessHeaders = (base) => {
   if (!id || !secret) {
     throw new Error("CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET missing in .dev.vars");
   }
+  return { id, secret };
+};
+
+/** Access service-token headers for deployed requests; empty locally. */
+export const accessHeaders = (base) => {
+  if (isLocal(base)) return {};
+  const { id, secret } = serviceToken();
   return {
     "CF-Access-Client-Id": id,
     "CF-Access-Client-Secret": secret,

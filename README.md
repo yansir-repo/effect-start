@@ -88,6 +88,7 @@ vp run test                       # unit tests, incl. the SQL ≡ client-filter 
 vp run check:contract             # no Unknown/Any in the RPC schemas; wire snapshot matches docs/rpc-contract.json
 vp run check:boundaries           # source policy: Effect.run*, createServerFn, no zod, no literal colors or [raw] styles, cx()/css() only, no Tailwind/Radix
 vp run check:effect               # native effect-scan, strict: 0 errors, 0 warnings (local only)
+vp run check:skew                 # when migrations changed: the previous release's smoke on the new schema
 vp run ci                         # CI gate: every judgment above except check:effect, then the build, its per-route JS budget, then the built Worker's smoke
 vp run verify                     # check:effect, then ci, then the deploy dry-run on that build
 vp build && node scripts/perf-lab.mjs  # lab timings per route (FCP, LCP, blocking, hydrated), slow 4G + 4× CPU; not a gate
@@ -122,7 +123,7 @@ The E2E never waits for a duration: an RPC gate holds each response until the sc
 23. **Mobile** — a 390px viewport has no horizontal overflow.
 24. **Multi-tab** — a second tab reloads after the first tab's mutation.
 
-Below the browser, three suites run in every gate (CI, `verify`, pre-push, the Workers Builds build step):
+Below the browser, three suites run in every gate (CI, `verify`, pre-push, the deploy job's build):
 
 - **The write contract** (`src/server/contract.test.ts`): a manifest with one entry per write RPC (how it is called, which guards its SQL carries, what "done" is). The runner generates, through the real RPC handlers and the production SQL on SQLite: fulfilment with `version` moving by exactly one; and the refusals — a stale version (`TaskConflict`), a missing row and **another owner's row** (`TaskNotFound`), a locked row for guarded writes (`TaskLocked`) — each proven to change **nothing** (the whole table, every owner, is identical before and after). `CreateTask` adds the idempotent replay. A new write RPC is one manifest entry.
 - **The built Worker** (`scripts/worker-smoke.mjs`, the last step of `vp run ci`): the exact `.cloudflare/output` the deploy uploads, booted in a local workerd (Miniflare) with a fresh D1 and every migration; it checks SSR, that every referenced asset was built, the RPC over the real JSON wire, the CSRF refusal, the CSV and the table routes, then prints `{"ok":true,...}`. No port, no account, no token. Cloudflare Access is not covered: the smoke runs as the development user (`DEV_AUTH` overridden to `"1"`).
@@ -130,23 +131,19 @@ Below the browser, three suites run in every gate (CI, `verify`, pre-push, the W
 
 ## Deploy
 
-**Push to `main` deploys.** This is Cloudflare Workers Builds (the Worker's Git integration, configured in Cloudflare, not in GitHub Actions) on the `effect-start` Worker, connected to `yansir-repo/effect-start`:
+**Push to `main` deploys, through staging** ([ADR 0010](docs/adr/0010-staging-gate.md)). The GitHub Actions `deploy` job runs after the `static` and `e2e` jobs pass:
 
-|        | Command                                                                                                 |
-| ------ | ------------------------------------------------------------------------------------------------------- |
-| Build  | `pnpm exec vp run ci` — every judgment, then `vp build` (writes `.cloudflare/output`)                   |
-| Deploy | `node scripts/deploy-prod.mjs` — `cf d1 migrations apply <D1 id>` (remote), then `cf deploy --prebuilt` |
+| Step                 | Command                                                                                                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Schema compatibility | `pnpm exec vp run check:skew` — the previous release's smoke on this commit's migrations                                                                                              |
+| The one build        | `pnpm exec vp run ci` — every judgment, `vp build`, the budget, the smoke                                                                                                             |
+| Staging              | `node scripts/deploy.mjs staging` (remote migrations, then the build with staging's `name`/`env`), `node scripts/seed-remote.mjs staging`, `node scripts/verify-deployed.mjs staging` |
+| Browser proof        | Playwright E2E against `https://effect-start-staging.yansir.workers.dev`                                                                                                              |
+| Production           | `node scripts/deploy.mjs production`, then `node scripts/verify-deployed.mjs production` (read-only)                                                                                  |
 
-The deploy step is a plain node script, not a `vp run` task: instantiating the Cloudflare Vite plugin clears `.cloudflare/output`, and every `vp run` loads `vite.config.ts`, so a deploy started through `vp run` deleted the build it was meant to ship. Nothing may load the Vite config between the build and `cf deploy --prebuilt`. A failing gate or migration stops the build before anything is deployed; migrations always land before the code that needs them. `--prebuilt` ships exactly the output the gate built. Node comes from `.node-version` (also used by the GitHub Actions job). The native `effect-scan` is not installable on the build machine, so `vp run check:effect` stays a local pre-push gate (`vp run verify`).
+Deploys are plain node scripts, not `vp run` tasks: instantiating the Cloudflare Vite plugin clears `.cloudflare/output`, and every `vp run` loads `vite.config.ts`, so nothing may load the Vite config between the build and the last deploy. Migrations land before the code that needs them and are expand/contract (ADR 0009). The native `effect-scan` is not installable on CI runners, so `vp run check:effect` stays a local pre-push gate (`vp run verify`).
 
-Watch builds:
-
-```bash
-cf builds list --external-script-id 748526313e5342019721c1c6161d77a5
-cf builds logs get <build-uuid>
-```
-
-A manual local deploy (`vp run verify && node scripts/deploy-prod.mjs`) is still possible; Workers Builds deploys the pushed commit, a local deploy deploys your working tree.
+A manual deploy is still possible: `vp run verify && node scripts/deploy.mjs staging` (or `production`), with no `vp run` in between.
 
 ## Contract snapshot
 
@@ -212,25 +209,27 @@ migrations/                D1 schema + owner + CAS + owner-required migrations +
 scripts/check-contract.mjs RPC snapshot gate
 scripts/check-boundaries.mjs createServerFn / Effect.run* source policy
 .github/workflows/verify.yml static + local E2E CI
-scripts/                   db-local, access-env, built-worker (shared boot) + worker-smoke, bundle-budget, perf-lab, deploy-prod, Playwright E2E, effect gate
+scripts/                   db-local, access-env, built-worker (shared boot) + worker-smoke, bundle-budget, perf-lab, check-skew, deploy (+ seed-remote, verify-deployed), Playwright E2E, effect gate
 src/server/contract.test.ts the write contract: manifest + generated refusals
 src/gate.test.ts           the gate's shape, as properties of vite.config.ts
 ```
 
 ## Deploy
 
-This checkout is wired to the deployed D1 database `effect-start-db` (`8b8dca0b-4c6d-4b47-b4b7-be41ff5da3bb`, APAC), used by <https://effect-start.yansir.workers.dev>. The id lives once, as `D1_DATABASE_ID` in `cloudflare.config.ts`; the binding, `scripts/db-local.mjs` and `scripts/deploy-prod.mjs` import it.
+This checkout is wired to two targets, `TARGETS` in `cloudflare.config.ts` (the one place their ids live): **production** (`effect-start`, D1 `effect-start-db`, <https://effect-start.yansir.workers.dev>) and **staging** (`effect-start-staging`, D1 `effect-start-staging-db`, <https://effect-start-staging.yansir.workers.dev>), each behind its own Access application with the same policies.
 
 For a fresh account:
 
 ```bash
-cf d1 create effect-start-db
-# put the returned id in D1_DATABASE_ID (cloudflare.config.ts)
-vp run verify                                 # gate + build + dry-run
-node scripts/deploy-prod.mjs                  # remote migrations, then cf deploy --prebuilt
+cf d1 create --name effect-start-db           # and effect-start-staging-db
+# put both ids, Worker names and Access AUDs in TARGETS (cloudflare.config.ts)
+vp run verify                                 # gate + build + production dry-run
+node scripts/deploy.mjs staging               # remote migrations, then the build with staging's name/env
+node scripts/seed-remote.mjs staging          # demo rows for the E2E identity (staging only)
+node scripts/deploy.mjs production
 ```
 
-`scripts/deploy-prod.mjs` uploads exactly what the last build wrote (`--prebuilt`), so run it right after `vp run verify` (or `vp run ci`), with no `vp run` in between.
+`scripts/deploy.mjs` uploads exactly what the last build wrote (`--prebuilt`), so run it right after `vp run verify` (or `vp run ci`), with no `vp run` in between. CI needs the repository secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`.
 
 ### Cloudflare Access
 

@@ -52,3 +52,54 @@ jobs:
             playwright-report/
             test-results/e2e/
           retention-days: 14
+
+  # Push to main deploys: one build, staging first, production only if staging
+  # passed (docs/adr/0010-staging-gate.md). Workers Builds no longer deploys.
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [static, e2e]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # check:skew builds the previous release
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The previous release must keep working on this commit's schema.
+      - run: pnpm exec vp run check:skew
+      # The one build both targets get: judgments, build, budget, smoke. Nothing
+      # after this step may load vite.config.ts (it clears .cloudflare/output).
+      - run: pnpm exec vp run ci
+      - name: Deploy staging
+        run: node scripts/deploy.mjs staging && node scripts/seed-remote.mjs staging
+      - name: Staging serves the build
+        run: node scripts/verify-deployed.mjs staging
+      - name: E2E against staging (system Chrome)
+        run: |
+          BASE_URL="$(node -e 'import("./cloudflare.config.ts").then((m) => console.log(m.TARGETS.staging.url))')" \
+            pnpm exec playwright test --config scripts/e2e/playwright.config.ts
+      - name: Deploy production
+        run: node scripts/deploy.mjs production
+      - name: Production serves the build
+        run: node scripts/verify-deployed.mjs production
+      - name: Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-playwright-report
+          path: |
+            playwright-report/
+            test-results/e2e/
+          retention-days: 14

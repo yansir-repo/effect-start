@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
  * The built Worker, booted locally: the exact `.cloudflare/output` that
- * `scripts/deploy-prod.mjs` uploads, under a real workerd (Miniflare), with a
+ * `scripts/deploy.mjs` uploads, under a real workerd (Miniflare), with a
  * real D1 that has every migration applied. Every other test runs modules;
  * this asks whether the artifact the deploy ships can start and answer.
  *
  * It runs inside `vp run ci`, right after `vp build` (so CI, `verify`, the
- * pre-push hook and the Workers Builds build step all run it before anything
+ * pre-push hook and the deploy workflow all run it before anything
  * is deployed). It is a plain script, not a Vitest file: `test` must pass on a
  * checkout with no build output.
  *
@@ -25,6 +25,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { runInNewContext } from "node:vm";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { RpcClient, RpcSerialization } from "effect/rpc";
@@ -56,6 +57,29 @@ const smoke = async () => {
   assert.ok(html.includes('data-testid="create-form"'), "SSR renders the form");
   assert.equal(home.headers.get("x-content-type-options"), "nosniff");
   assert.equal(home.headers.get("cache-control"), "private, no-store");
+
+  // 1b. The stale-asset guard, as the built Worker renders it (minified), runs
+  // alone: a failed same-origin script reloads the tab once, never twice.
+  const guard = [...html.matchAll(/<script>([^<]*addEventListener\("error"[^<]*)<\/script>/g)].map(
+    (m) => m[1],
+  );
+  assert.equal(guard.length, 1, "the document carries the stale-asset guard");
+  const store = new Map();
+  let listener;
+  let reloads = 0;
+  const location = { href: `${BASE}/`, origin: new URL(BASE).origin, reload: () => (reloads += 1) };
+  runInNewContext(guard[0].replaceAll("&quot;", '"').replaceAll("&amp;", "&"), {
+    window: {
+      location,
+      sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
+    },
+    location,
+    URL,
+    addEventListener: (_, handler) => (listener = handler),
+  });
+  listener({ target: { tagName: "SCRIPT", src: `${BASE}/assets/gone.js` } });
+  listener({ target: { tagName: "SCRIPT", src: `${BASE}/assets/gone.js` } });
+  assert.equal(reloads, 1, "a missing asset reloads once, not in a loop");
 
   // 2. Every asset the document references was built.
   const referenced = [...html.matchAll(/(?:href|src)="\/assets\/([^"]+)"/g)].map((m) => m[1]);
@@ -113,6 +137,15 @@ const smoke = async () => {
     body: "[]",
   });
   assert.equal(crossSite.status, 403, "cross-site write is refused");
+
+  // 4b. A client of another build is refused with this build's contract.
+  const otherBuild = await fetchWorker("/api/rpc", {
+    method: "POST",
+    headers: { "x-rpc-contract": "another-build", "content-type": "application/json" },
+    body: "[]",
+  });
+  assert.equal(otherBuild.status, 409, "another contract is refused");
+  assert.match(otherBuild.headers.get("x-rpc-contract") ?? "", /^[0-9a-f]{16}$/);
 
   // 5. The CSV server route, and the table route server-rendered with its rows.
   const csv = await (await fetchWorker("/api/export")).text();
