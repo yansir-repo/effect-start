@@ -45,6 +45,8 @@ export default defineConfig({
           "&:where([data-theme=system], [data-theme=system] *)": "@slot",
         },
       },
+      /** A part that contains a disabled control (a native select's wrapper). */
+      hasDisabled: "&:has(:disabled)",
       /** A task row's state (`data-done` on the row, read by its parts). */
       done: "&[data-done]",
       /** Row-scoped reveal: `data-row` marks the row whose hover shows its actions. */

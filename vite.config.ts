@@ -129,7 +129,7 @@ export default defineConfig({
       // (`styled-system/`: the token, recipe and condition types that make
       // strictTokens a type error). Neither is committed, so neither can drift.
       "check:types": {
-        command: ["cf workers types", "panda codegen", "tsc --noEmit"],
+        command: ["cf workers types", "node scripts/panda-codegen.mjs", "tsc --noEmit"],
         cache: false,
       },
       "check:lint": { command: "vp lint --deny-warnings", cache: false },

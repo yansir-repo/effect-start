@@ -25,13 +25,6 @@ export class Api extends AtomRpc.Service<Api>()("Api", {
 /** The board's input: the URL filter, written by the route. */
 export const filterAtom = Atom.make<TaskFilter>({}).pipe(Atom.keepAlive);
 
-/**
- * The SSR page for the registry's first filter. It is spent by the first build
- * of `pageAtom`, so hydration renders it without a request and every later
- * build (a refresh or a new filter) reads through RPC.
- */
-export const seedAtom = Atom.make<TaskPage | undefined>(undefined).pipe(Atom.keepAlive);
-
 /** A page together with the filter it answers. */
 export interface Loaded {
   readonly filter: TaskFilter;
@@ -44,21 +37,29 @@ export interface Loaded {
  * optimistic layer refreshes it and shows the server's page when it lands.
  * Carrying the filter lets the board tell "refreshing the same page" apart
  * from "showing an older filter's page while the new one loads".
+ *
+ * The SSR page seeds it (`seededPage`), so hydration renders without a
+ * request; a new filter or a refresh reads through RPC.
  */
 export const pageAtom = Api.runtime
   .atom((get) => {
     const filter = get(filterAtom);
-    const seed = get.once(seedAtom);
-    if (seed !== undefined) {
-      get.set(seedAtom, undefined);
-      return Effect.succeed<Loaded>({ filter, page: seed });
-    }
     return Effect.map(
       Effect.flatMap(Api, (client) => client("ListTasks", filter)),
       (page): Loaded => ({ filter, page }),
     );
   })
   .pipe(Atom.keepAlive);
+
+/**
+ * The registry entry that starts `pageAtom` from the SSR page: with
+ * `skipInitialRun` its effect does not run on mount, only once `filterAtom`
+ * changes or the atom is refreshed (Effect ≥ 4.1).
+ */
+export const seededPage = (filter: TaskFilter, page: TaskPage) =>
+  Atom.initialValue(pageAtom, AsyncResult.success<Loaded>({ filter, page }), {
+    skipInitialRun: true,
+  });
 
 const onPage =
   (f: (page: TaskPage) => TaskPage) =>

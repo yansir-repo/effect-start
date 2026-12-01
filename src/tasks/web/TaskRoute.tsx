@@ -2,7 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { AtomRegistry } from "effect/reactivity";
 import { useEffect, useState } from "react";
 import type { TaskFilter, TaskPage } from "../shared/tasks.ts";
-import { filterAtom, seedAtom } from "./api.ts";
+import { filterAtom, seededPage } from "./api.ts";
 import type { TaskView } from "./TaskActions.tsx";
 import { TaskBoard } from "./TaskBoard.tsx";
 
@@ -26,7 +26,7 @@ export function TaskRoute({
     AtomRegistry.make({
       initialValues: [
         [filterAtom, filter],
-        [seedAtom, seed],
+        ...(seed === undefined ? [] : [seededPage(filter, seed)]),
       ],
     }),
   );
