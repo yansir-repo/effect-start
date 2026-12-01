@@ -74,7 +74,7 @@ UPDATE_ARIA=1 vp run e2e            # intentionally update docs/form.aria.yml
 # (reads CF_ACCESS_CLIENT_ID/SECRET from the gitignored .dev.vars)
 ```
 
-`vp run e2e` runs Playwright Test (`scripts/e2e/`) on the system Chrome (`channel: "chrome"`); set `CHROME_PATH` to use another Chrome/Chromium binary. It expects the dev server at `BASE_URL` (default `http://localhost:5173`). A failure is retried once with a trace: `pnpm exec playwright show-trace test-results/e2e/<test>-retry1/trace.zip`, or open `playwright-report/`.
+`vp run e2e` runs Playwright Test (`scripts/e2e/`) on the system Chrome (`channel: "chrome"`); set `CHROME_PATH` to use another Chrome/Chromium binary. It expects the dev server at `BASE_URL` (default `http://localhost:5173`). Every failed attempt keeps its trace (`retain-on-failure`): the first attempt's at `test-results/e2e/<test>/trace.zip`, a failed retry's at `<test>-retry1/trace.zip`; open one with `pnpm exec playwright show-trace <path>`, or open `playwright-report/`. A failure is retried once, and a pass on retry still fails the run.
 
 ## Verify everything
 
