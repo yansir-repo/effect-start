@@ -1,6 +1,6 @@
 import { createIsomorphicFn, createServerFn } from "@tanstack/react-start";
 import { Schema } from "effect";
-import { TaskFilter, type TaskPage } from "../shared/tasks.ts";
+import { TaskFilter, type TaskPage } from "../../tasks/shared/tasks.ts";
 
 /**
  * SSR preload. The loader calls this server function instead of the RPC route:

@@ -1,6 +1,6 @@
 import { Cause } from "effect";
 import { describe, expect, it } from "@effect/vitest";
-import { TaskConflict, TaskLocked } from "../shared/tasks.ts";
+import { TaskConflict, TaskLocked } from "../../tasks/shared/tasks.ts";
 import { failureMessage, failureTag, isStale } from "./errors.ts";
 
 describe("RPC failure helpers", () => {

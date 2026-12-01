@@ -1,6 +1,6 @@
 import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
 import { Exit } from "effect";
-import { authenticate } from "./server/runtime.ts";
+import { authenticate } from "./app/server/runtime.ts";
 
 const withSecurityHeaders = (request: Request, response: Response): Response => {
   const headers = new Headers(response.headers);

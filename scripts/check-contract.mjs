@@ -16,8 +16,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Schema } from "effect";
-import { opaquePositions } from "../src/shared/opaque.ts";
-import { TasksRpcs } from "../src/shared/rpc.ts";
+import { opaquePositions } from "../src/core/shared/opaque.ts";
+import { TasksRpcs } from "../src/tasks/shared/rpc.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const jsonPath = path.join(root, "docs/rpc-contract.json");

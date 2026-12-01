@@ -2,7 +2,7 @@ import { Schema, SchemaTransformation } from "effect";
 import { Rpc } from "effect/rpc";
 import { describe, expect, it } from "@effect/vitest";
 import { opaquePositions } from "./opaque.ts";
-import { TasksRpcs } from "./rpc.ts";
+import { TasksRpcs } from "../../tasks/shared/rpc.ts";
 
 /** A string on the type side whose encoded side is Unknown. */
 const StringFromUnknown = Schema.Unknown.pipe(

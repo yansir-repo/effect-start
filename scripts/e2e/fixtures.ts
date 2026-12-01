@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test as base, type Page, type Route } from "@playwright/test";
-import type { Task } from "../../src/shared/tasks.ts";
+import type { Task } from "../../src/tasks/shared/tasks.ts";
 import { PREFIX, removeRows, rpc } from "./env.ts";
 
 export { expect };

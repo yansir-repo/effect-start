@@ -1,12 +1,12 @@
 import { createFileRoute, lazyRouteComponent } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { preloadTasks } from "../server/tasks-fn.ts";
-import { TaskFilter } from "../shared/tasks.ts";
-import { RoutePending } from "../web/RouteStates.tsx";
-import { TaskRoute } from "../web/TaskRoute.tsx";
-import { TaskTable } from "../web/TaskTable.tsx";
+import { preloadTasks } from "../app/server/tasks-fn.ts";
+import { TaskFilter } from "../tasks/shared/tasks.ts";
+import { RoutePending } from "../core/web/RouteStates.tsx";
+import { TaskRoute } from "../tasks/web/TaskRoute.tsx";
+import { TaskTable } from "../tasks/web/TaskTable.tsx";
 
-const RouteError = lazyRouteComponent(() => import("../web/RouteStates.tsx"), "RouteError");
+const RouteError = lazyRouteComponent(() => import("../core/web/RouteStates.tsx"), "RouteError");
 
 /**
  * The table view: server-rendered like `/`, with the same loader and preload

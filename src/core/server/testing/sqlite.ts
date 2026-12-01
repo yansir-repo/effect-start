@@ -13,7 +13,7 @@ import type { CurrentUser, User } from "../user.ts";
  */
 export const migratedDatabase = (): DatabaseSync => {
   const db = new DatabaseSync(":memory:");
-  const dir = path.join(import.meta.dirname, "../../../migrations");
+  const dir = path.join(import.meta.dirname, "../../../../migrations");
   for (const file of fs
     .readdirSync(dir)
     .filter((name) => name.endsWith(".sql"))

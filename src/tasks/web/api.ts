@@ -20,8 +20,8 @@ import {
   CONTRACT_MISMATCH_STATUS,
   RPC_CONTRACT,
   RPC_CONTRACT_HEADER,
-} from "../shared/contract-version.ts";
-import { reloadForAuth, reloadOnce } from "./errors.ts";
+} from "../../core/shared/contract-version.ts";
+import { reloadForAuth, reloadOnce } from "../../core/web/errors.ts";
 
 /** Abort a hung RPC after 15s; offline/slow networks surface as a normal error. */
 const fetchWithTimeout: typeof globalThis.fetch = (input, init) => {

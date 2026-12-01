@@ -20,7 +20,7 @@
  * succeeded).
  */
 import config from "../cloudflare.config.ts";
-import { TELEMETRY_KEYS, TELEMETRY_NAMESPACE } from "../src/shared/telemetry.ts";
+import { TELEMETRY_KEYS, TELEMETRY_NAMESPACE } from "../src/core/shared/telemetry.ts";
 
 const SERVICE = config({ mode: "production" }).worker.name;
 

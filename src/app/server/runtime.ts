@@ -1,11 +1,11 @@
 import { Effect, type Exit, type Layer } from "effect";
 import type { SqlClient } from "effect/sql";
 import { env } from "cloudflare:workers";
-import type { TaskFilter, TaskPage } from "../shared/tasks.ts";
-import { requireUser, type AccessDenied } from "./access.ts";
-import { requestEnvironment } from "./environment.ts";
-import { listAllTasks, listTasks } from "./tasks.ts";
-import type { CurrentUser, User } from "./user.ts";
+import type { TaskFilter, TaskPage } from "../../tasks/shared/tasks.ts";
+import { requireUser, type AccessDenied } from "../../core/server/access.ts";
+import { requestEnvironment } from "../../core/server/environment.ts";
+import { listAllTasks, listTasks } from "../../tasks/server/tasks.ts";
+import type { CurrentUser, User } from "../../core/server/user.ts";
 
 /**
  * What every request's Effect program runs in: this request's D1 binding, its

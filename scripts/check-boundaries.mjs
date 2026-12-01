@@ -27,16 +27,16 @@ const rules = [
   {
     name: "createServerFn only in the SSR preload stub",
     pattern: /\bcreateServerFn\s*\(/g,
-    allowed: new Set(["src/server/tasks-fn.ts"]),
+    allowed: new Set(["src/app/server/tasks-fn.ts"]),
   },
   {
     // Every runner: runPromise, runPromiseExit, runSync, runSyncExit, runFork, …
     name: "Effect.run* only in declared executable edges",
     pattern: /\bEffect\.run\w*|\bimport\s*\{[^}]*\brun\w*[^}]*\}\s*from\s*["']effect\/Effect["']/g,
-    allowed: new Set(["src/server/runtime.ts"]),
+    allowed: new Set(["src/app/server/runtime.ts"]),
   },
   {
-    name: "no zod: src/shared/tasks.ts (Effect Schema) is the only validator",
+    name: "no zod: Effect Schema (src/tasks/shared/tasks.ts) is the only validator",
     pattern: /from\s+["']zod(?:\/[^"']*)?["']/g,
     allowed: new Set(),
   },

@@ -4,7 +4,7 @@ import { Cause, Effect, Exit, Layer } from "effect";
 import { RpcTest } from "effect/rpc";
 import { TasksRpcs } from "../shared/rpc.ts";
 import { TasksHandlers } from "./handlers.ts";
-import { migratedDatabase, testRequestLayer } from "./testing/sqlite.ts";
+import { migratedDatabase, testRequestLayer } from "../../core/server/testing/sqlite.ts";
 
 /**
  * The write contract, as a manifest. Each write RPC declares how it is called,

@@ -2,9 +2,9 @@ import { Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import type { SqlClient } from "effect/sql";
-import { TasksRpcs } from "../shared/rpc.ts";
-import { TasksHandlers } from "./handlers.ts";
-import type { CurrentUser } from "./user.ts";
+import { TasksRpcs } from "../../tasks/shared/rpc.ts";
+import { TasksHandlers } from "../../tasks/server/handlers.ts";
+import type { CurrentUser } from "../../core/server/user.ts";
 
 /**
  * The Effect RPC server as a web handler over one request's environment

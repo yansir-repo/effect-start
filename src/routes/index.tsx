@@ -1,12 +1,12 @@
 import { createFileRoute, lazyRouteComponent } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { preloadTasks } from "../server/tasks-fn.ts";
-import { TaskFilter } from "../shared/tasks.ts";
-import { RoutePending } from "../web/RouteStates.tsx";
-import { TaskRoute } from "../web/TaskRoute.tsx";
-import { TaskList } from "../web/TaskList.tsx";
+import { preloadTasks } from "../app/server/tasks-fn.ts";
+import { TaskFilter } from "../tasks/shared/tasks.ts";
+import { RoutePending } from "../core/web/RouteStates.tsx";
+import { TaskRoute } from "../tasks/web/TaskRoute.tsx";
+import { TaskList } from "../tasks/web/TaskList.tsx";
 
-const RouteError = lazyRouteComponent(() => import("../web/RouteStates.tsx"), "RouteError");
+const RouteError = lazyRouteComponent(() => import("../core/web/RouteStates.tsx"), "RouteError");
 
 /**
  * The list view. The loader validates the URL with the same Effect Schema the

@@ -12,8 +12,8 @@ import {
   type TaskFilter,
   type TaskPage,
 } from "../shared/tasks.ts";
-import { traced } from "./telemetry.ts";
-import { CurrentUser } from "./user.ts";
+import { traced } from "../../core/server/telemetry.ts";
+import { CurrentUser } from "../../core/server/user.ts";
 
 /**
  * The D1 row is `Task` on the wire, with SQLite's encodings: booleans are 0/1

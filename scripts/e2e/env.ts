@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { RpcClient, type RpcClientError, RpcSerialization } from "effect/rpc";
-import { TasksRpcs } from "../../src/shared/rpc.ts";
+import { TasksRpcs } from "../../src/tasks/shared/rpc.ts";
 import { accessHeaders } from "../access-env.mjs";
 
 /** The server under test: `vp run dev` locally, or a deployed URL behind Access. */

@@ -1,6 +1,6 @@
 import { defineConfig } from "@pandacss/dev";
 import base from "@pandacss/preset-base";
-import { chosenThemeOption } from "./src/web/theme.ts";
+import { chosenThemeOption } from "./src/core/web/theme.ts";
 import { recipes, slotRecipes } from "./theme/recipes.ts";
 
 /**

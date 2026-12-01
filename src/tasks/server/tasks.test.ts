@@ -3,7 +3,7 @@ import { Arbitrary, Effect, Schema } from "effect";
 import { matchesQuery } from "../shared/query.ts";
 import { resolveQuery, type TaskFilter } from "../shared/tasks.ts";
 import { listTasks } from "./tasks.ts";
-import { migratedDatabase, testRequestLayer } from "./testing/sqlite.ts";
+import { migratedDatabase, testRequestLayer } from "../../core/server/testing/sqlite.ts";
 
 /**
  * The SQL predicate (`whereFor` + `ORDER BY`) and the client predicate

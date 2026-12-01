@@ -2,7 +2,7 @@
   "shape": ["http-server", "rpc", "frontend", "db:d1"],
   "executableEdges": [
     {
-      "path": "src/server/runtime.ts",
+      "path": "src/app/server/runtime.ts",
       "owner": "Request runtime (Start middleware, server function, server routes)",
       "reason": "Start's middleware, server function handlers and server routes are Promise APIs. runRequest is the one place an Effect program becomes a Promise; runForUser (requestLayer: D1 + the verified user) and authenticate (the Access check as an Exit) are built on it.",
       "execution": {
@@ -36,7 +36,7 @@
     {
       "path": "src/routes/api/telemetry.ts",
       "owner": "Browser telemetry sink",
-      "reason": "The telemetry route turns the beacon verdict of src/server/beacon.ts (204 logged, 400 not a TelemetryEvent, 411/413 size) into a native empty Response; it is the HTTP boundary for Web Vitals and client errors.",
+      "reason": "The telemetry route turns the beacon verdict of src/core/server/beacon.ts (204 logged, 400 not a TelemetryEvent, 411/413 size) into a native empty Response; it is the HTTP boundary for Web Vitals and client errors.",
       "rules": ["EFF402"]
     }
   ],
@@ -52,7 +52,7 @@
       "reason": "The vite-plus config runs on the build host, never in the Worker; it reads process.env.VITEST only to leave the framework plugins out of unit tests."
     },
     {
-      "path": "src/server/testing/**",
+      "path": "src/core/server/testing/**",
       "owner": "Test harness",
       "reason": "Test-only helpers that run under Vitest in Node, never in the Worker: they read migrations/*.sql from disk and open node:sqlite to give the contract and property tests a real SQLite with every migration applied."
     }

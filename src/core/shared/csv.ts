@@ -1,4 +1,4 @@
-import type { Task } from "./tasks.ts";
+import type { Task } from "../../tasks/shared/tasks.ts";
 
 /**
  * CSV cells are a security boundary too: a title starting with `=`, `+`, `-`,

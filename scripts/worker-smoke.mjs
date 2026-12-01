@@ -29,7 +29,7 @@ import { runInNewContext } from "node:vm";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { RpcClient, RpcSerialization } from "effect/rpc";
-import { TasksRpcs } from "../src/shared/rpc.ts";
+import { TasksRpcs } from "../src/tasks/shared/rpc.ts";
 import { bootBuiltWorker, output } from "./built-worker.mjs";
 
 const BASE = "http://localhost";

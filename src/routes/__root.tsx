@@ -4,12 +4,12 @@ import { DownloadIcon } from "lucide-react";
 import { css } from "styled-system/css";
 import { button, toggle } from "styled-system/recipes";
 import appCss from "../app.css?url";
-import { LOCALE } from "../shared/locale.ts";
-import { statusPage } from "../web/RouteStates.tsx";
-import { useHydrated } from "../web/hydrated.ts";
-import { staleAssetScript } from "../web/stale-build.ts";
-import { themeBootScript } from "../web/theme.ts";
-import { ThemeToggle } from "../web/ThemeToggle.tsx";
+import { LOCALE } from "../core/shared/locale.ts";
+import { statusPage } from "../core/web/RouteStates.tsx";
+import { useHydrated } from "../core/web/hydrated.ts";
+import { staleAssetScript } from "../core/web/stale-build.ts";
+import { themeBootScript } from "../core/web/theme.ts";
+import { ThemeToggle } from "../core/web/ThemeToggle.tsx";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -38,7 +38,7 @@ export const Route = createRootRoute({
 
 function RootDocument(): ReactNode {
   useEffect(() => {
-    void import("../web/telemetry.ts").then((module) => module.initTelemetry());
+    void import("../core/web/telemetry.ts").then((module) => module.initTelemetry());
   }, []);
   // The document says when it is interactive (`scripts/perf-lab.mjs` waits
   // for it): the same fact as `useHydrated`, not a second state.

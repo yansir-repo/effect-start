@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SPAN_ATTRIBUTE_KEYS, TELEMETRY_KEYS, type SpanAttributes } from "../shared/telemetry.ts";
-import { receiveBeacon } from "./beacon.ts";
+import {
+  SPAN_ATTRIBUTE_KEYS,
+  TELEMETRY_KEYS,
+  type SpanAttributes,
+} from "../../core/shared/telemetry.ts";
+import { receiveBeacon } from "../../core/server/beacon.ts";
 import { rpcWebHandler } from "./rpc-server.ts";
-import { traced } from "./telemetry.ts";
-import { migratedDatabase, testRequestLayer } from "./testing/sqlite.ts";
+import { traced } from "../../core/server/telemetry.ts";
+import { migratedDatabase, testRequestLayer } from "../../core/server/testing/sqlite.ts";
 
 /**
  * Telemetry is payload-free and closed, measured on the production wiring:

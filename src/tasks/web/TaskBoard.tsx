@@ -21,9 +21,9 @@ import {
   type TaskFilter,
 } from "../shared/tasks.ts";
 import { createTask, optimisticPage, pageAtom } from "./api.ts";
-import { failureMessage, isStale } from "./errors.ts";
+import { failureMessage, isStale } from "../../core/web/errors.ts";
 import { priorityLabel } from "./format.ts";
-import { useHydrated } from "./hydrated.ts";
+import { useHydrated } from "../../core/web/hydrated.ts";
 import type { Track, TaskView } from "./TaskActions.tsx";
 import { TaskPager, TaskToolbar } from "./TaskFilters.tsx";
 import { notifyTasksChanged, subscribeTasksChanged } from "./tasks-channel.ts";
