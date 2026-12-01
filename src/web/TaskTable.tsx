@@ -5,8 +5,7 @@ import {
   type ColumnDef,
   type Row,
 } from "@tanstack/react-table";
-import { useVirtualizer } from "@tanstack/react-virtual";
-import { createContext, use, useRef } from "react";
+import { createContext, use } from "react";
 import { Badge } from "@/components/ui/badge";
 import { css, cx } from "styled-system/css";
 import type { Task } from "../shared/tasks.ts";
@@ -89,11 +88,7 @@ const grid = css({
 });
 
 const bodyRow = css({
-  position: "absolute",
-  top: "0",
-  left: "0",
   height: "11",
-  width: "full",
   borderBottomWidth: "thin",
   fontSize: "sm",
   _hover: { bg: "muted/40" },
@@ -111,13 +106,11 @@ const headerRow = css({
 
 function TableRow({
   row,
-  start,
   index,
   confirmed,
   track,
 }: {
   readonly row: Row<Task>;
-  readonly start: number;
   readonly index: number;
   readonly confirmed: Task | undefined;
   readonly track: Track;
@@ -131,7 +124,6 @@ function TableRow({
         role="row"
         aria-rowindex={index}
         data-testid={`table-task-${row.original.id}`}
-        style={{ transform: `translateY(${start}px)` }}
       >
         {row.getVisibleCells().map((cell) => (
           <div key={cell.id} role="cell" data-col={cell.column.id}>
@@ -144,9 +136,11 @@ function TableRow({
 }
 
 /**
- * TanStack Table for the row model and TanStack Virtual for the viewport.
- * Pagination is server-side (`manualPagination`): the table only sees one page.
- * Rows carry the same actions as the list (`useTaskActions`).
+ * TanStack Table for the row model. Pagination is server-side
+ * (`manualPagination`): the table only sees one page, at most `TaskFilter`'s
+ * `pageSize` maximum (100) rows, so it renders every row, on the server too
+ * (docs/adr/0008-table-full-ssr.md). Rows carry the same actions as the list
+ * (`useTaskActions`).
  */
 export function TaskTable({
   page: { tasks, total, page, pageSize },
@@ -163,13 +157,6 @@ export function TaskTable({
     state: { pagination: { pageIndex: page - 1, pageSize } },
   });
   const rows = table.getRowModel().rows;
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const virtualizer = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => 44,
-    overscan: 8,
-  });
 
   return (
     <div
@@ -192,28 +179,19 @@ export function TaskTable({
       </div>
       <div
         className={css({ maxHeight: "tableBody", overflow: "auto" })}
-        ref={scrollRef}
         tabIndex={0}
         aria-label="Scrollable task table"
       >
-        <div
-          className={css({ position: "relative" })}
-          role="rowgroup"
-          style={{ height: `${virtualizer.getTotalSize()}px` }}
-        >
-          {virtualizer.getVirtualItems().map((virtualRow) => {
-            const row = rows[virtualRow.index];
-            return row === undefined ? null : (
-              <TableRow
-                key={row.id}
-                row={row}
-                start={virtualRow.start}
-                index={(page - 1) * pageSize + virtualRow.index + 2}
-                confirmed={confirmed.get(row.id)}
-                track={track}
-              />
-            );
-          })}
+        <div role="rowgroup">
+          {rows.map((row, offset) => (
+            <TableRow
+              key={row.id}
+              row={row}
+              index={(page - 1) * pageSize + offset + 2}
+              confirmed={confirmed.get(row.id)}
+              track={track}
+            />
+          ))}
         </div>
       </div>
     </div>

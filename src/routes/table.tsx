@@ -9,12 +9,10 @@ import { TaskTable } from "../web/TaskTable.tsx";
 const RouteError = lazyRouteComponent(() => import("../web/RouteStates.tsx"), "RouteError");
 
 /**
- * A selective-SSR page: the loader runs on the server (so the first data page
- * is in the stream), but the component is client-only — TanStack Table and the
- * virtualizer need a real viewport (docs/adr/0002-table-data-only-ssr.md).
+ * The table view: server-rendered like `/`, with the same loader and preload
+ * (docs/adr/0008-table-full-ssr.md).
  */
 export const Route = createFileRoute("/table")({
-  ssr: "data-only",
   validateSearch: Schema.toStandardSchemaV1(TaskFilter),
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => preloadTasks(deps),

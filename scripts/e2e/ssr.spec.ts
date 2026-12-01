@@ -16,9 +16,11 @@ test.describe("without JavaScript", () => {
     expect(await response!.text()).toContain(title);
   });
 
-  test("selective SSR: /table is data-only, the table is client-rendered", async ({ page }) => {
+  test("SSR: /table delivers the table with its rows", async ({ page }) => {
+    const title = await lockedTitle();
     await page.goto("/table");
-    expect(await page.content()).not.toContain('data-testid="task-table"');
+    await expect(page.getByTestId("task-table")).toBeVisible();
+    await expect(page.getByTestId("table-task-seed-locked")).toContainText(title);
   });
 });
 

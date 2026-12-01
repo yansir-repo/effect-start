@@ -15,7 +15,7 @@ A small, verified boilerplate for **TanStack Start (SSR) + Effect** on **Cloudfl
 - **CSP, provenance-based CSRF, timeout hardening**, payload-free telemetry (server spans + Web Vitals/client-error beacons, one key list; `docs/observability.md`), and a CI E2E job
 - **Cloudflare Access** authentication and **per-owner rows** (no cross-user reads or writes)
 - **URL-driven search/filter/pagination** via TanStack Router + Effect Schema, server-side in D1
-- **TanStack Table + Virtual** on a selective-SSR (`ssr: "data-only"`) route
+- **TanStack Table** on a fully server-rendered route (pages are bounded, so no virtualization)
 - **React Hook Form** with Effect's `effectTsResolver` (form state is `Encoded`, submit values are `Type`)
 - **Panda CSS + Ark UI**: one `light-dark()` token set enforced by `strictTokens`, slot recipes keyed by Ark's anatomy, and a light/dark/system **theme toggle** with no flash
 - **D1** through `@effect/sql-d1`, **`cf` CLI** for build/deploy, **`effect-scan` strict** as a gate
@@ -24,19 +24,19 @@ The domain is deliberately tiny (a task list) so the boundaries are visible; rep
 
 ## Stack
 
-| Layer        | Choice                                                                                                                                            |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Framework    | `@tanstack/react-start` 1.169.4, React 19.3, Vite 8.3                                                                                             |
-| Runtime      | Cloudflare Workers (`@cloudflare/vite-plugin`, `cf` 1.0.0-beta)                                                                                   |
-| Contracts    | Effect 4.0.5, Effect RPC (`effect/rpc`), Effect Schema                                                                                            |
-| Client cache | Effect Atom (`effect/reactivity`) + `@effect/atom-react` 4.0.5                                                                                    |
-| Forms        | React Hook Form 7.91 + `@hookform/resolvers` `effectTsResolver`                                                                                   |
-| UI           | Panda CSS 2 (`strictTokens`, config recipes, PostCSS plugin) + Ark UI 5 (zag.js) in `src/components/ui/`, `lucide-react` icons                    |
-| Auth         | Cloudflare Access at the edge + JWT verification (`jose`) in the Worker; `CurrentUser` service and `owner` column                                 |
-| Data         | D1 through `@effect/sql-d1` (`D1Client` → `SqlClient`) with `SqlSchema` typed rows; migrations in `migrations/` applied by `cf`                   |
-| URL state    | TanStack Router `validateSearch` with `Schema.toStandardSchemaV1(TaskFilter)`, `loaderDeps`; server LIMIT/OFFSET + count                          |
-| Table        | TanStack Table 8 (`useReactTable`, manual pagination) + TanStack Virtual; `/table` is `ssr: "data-only"`, rows carry the same actions as the list |
-| Gate         | Vite+ (`vp`: Vitest 5, oxlint, oxfmt, tasks, git hooks), TypeScript 7 + `@effect/tsgo`, `effect-scan` strict, Playwright (system Chrome)          |
+| Layer        | Choice                                                                                                                                   |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework    | `@tanstack/react-start` 1.169.4, React 19.3, Vite 8.3                                                                                    |
+| Runtime      | Cloudflare Workers (`@cloudflare/vite-plugin`, `cf` 1.0.0-beta)                                                                          |
+| Contracts    | Effect 4.0.5, Effect RPC (`effect/rpc`), Effect Schema                                                                                   |
+| Client cache | Effect Atom (`effect/reactivity`) + `@effect/atom-react` 4.0.5                                                                           |
+| Forms        | React Hook Form 7.91 + `@hookform/resolvers` `effectTsResolver`                                                                          |
+| UI           | Panda CSS 2 (`strictTokens`, config recipes, PostCSS plugin) + Ark UI 5 (zag.js) in `src/components/ui/`, `lucide-react` icons           |
+| Auth         | Cloudflare Access at the edge + JWT verification (`jose`) in the Worker; `CurrentUser` service and `owner` column                        |
+| Data         | D1 through `@effect/sql-d1` (`D1Client` → `SqlClient`) with `SqlSchema` typed rows; migrations in `migrations/` applied by `cf`          |
+| URL state    | TanStack Router `validateSearch` with `Schema.toStandardSchemaV1(TaskFilter)`, `loaderDeps`; server LIMIT/OFFSET + count                 |
+| Table        | TanStack Table 8 (`useReactTable`, manual pagination); `/table` is server-rendered like `/`, rows carry the same actions as the list     |
+| Gate         | Vite+ (`vp`: Vitest 5, oxlint, oxfmt, tasks, git hooks), TypeScript 7 + `@effect/tsgo`, `effect-scan` strict, Playwright (system Chrome) |
 
 ## How the pieces meet
 
@@ -110,9 +110,9 @@ The E2E never waits for a duration: an RPC gate holds each response until the sc
 12. **Search history** — Back/Forward after two searches restore each `q` in the URL and the text box; a URL change cancels a pending search and never navigates back.
 13. **Pagination** — `?pageSize=1&page=2` renders the second page from D1.
 14. **Pagination clamp** — `?page=99` lands on the last page (derived from the live row count) instead of an empty page.
-15. **Table** — `/table` renders TanStack Table + Virtual rows.
+15. **Table** — `/table` renders TanStack Table rows.
 16. **Table actions** — a table row's toggle persists, delete is offered, a locked row is frozen.
-17. **Selective SSR** — no-JS `/table` does **not** contain the table; the component is client-only, the data is server-loaded.
+17. **Table SSR** — no-JS `/table` contains the table and its rows.
 18. **Server route** — `/api/export` returns the authenticated user's CSV.
 19. **Telemetry** — `/api/telemetry` answers 204 to one well-formed `TelemetryEvent` and 400 to anything else (not JSON, an unknown tag, an extra field).
 20. **CSRF** — foreign `Origin`/`Referer` and cross-site/same-site `Sec-Fetch-Site` writes get 403; same-origin and header-less machine clients pass.
@@ -183,7 +183,7 @@ src/start.ts               request middleware: headers, log, Access gate -> cont
 src/web/api.ts             AtomRpc client, filterAtom/seedAtom/pageAtom, optimistic writes
 src/web/TaskRoute.tsx      route -> registry edge (URL filter + SSR seed)
 src/web/TaskFilters.tsx    toolbar (debounced search commit, status) + pager
-src/web/TaskTable.tsx      TanStack Table + Virtual, rows share useTaskActions
+src/web/TaskTable.tsx      TanStack Table, rows share useTaskActions
 src/web/TaskActions.tsx    useTaskActions + checkbox/lock/delete-dialog, shared by list and table
 src/web/theme.ts           theme preference: data-theme + localStorage + pre-paint boot script
 src/web/ThemeToggle.tsx    light/dark/system segment group
@@ -198,7 +198,7 @@ src/web/telemetry.ts       Web Vitals + uncaught error beacons
 src/web/TaskBoard.tsx      RHF form, optimistic page, one track() for every write; the route picks the view
 src/web/TaskList.tsx       the list view (`/`)
 src/routes/index.tsx       SSR list page; search validation + loader
-src/routes/table.tsx       ssr: "data-only" table page
+src/routes/table.tsx       SSR table page
 src/routes/api/rpc.ts      Effect RPC route (per-request runtime: D1 + context.user)
 src/server/rpc-server.ts   the RPC web handler over a request environment (route and tests)
 src/server/environment.ts  requestEnvironment: D1 + CurrentUser + span logger
@@ -300,7 +300,7 @@ For this boilerplate, all access goes through one `D1Client` per request: no ses
 - **Local seed** writes the miniflare SQLite file directly because local D1 has no query endpoint (`sqlite3` required). Remote seeding is your migration/ops concern.
 - **Cache policy**: `pageAtom` does not revalidate on mount (the SSR seed is spent instead); it refetches on a URL filter change, after a successful write, on a stale-page failure, on another tab's write, and on Refresh. Its value is `{ filter, page }`: the list dims only while the rows on screen answer a different filter/page than the URL (a navigation is loading); a refetch of the same page after a write does not dim, only the Refresh icon spins. Optimistic create rows use a `tmp:` id and are disabled until the refreshed page replaces them. The cache holds the current URL page, not one page per filter.
 - **RPC runtime per request**: the RPC server is a forked fiber, and a Worker must not resolve one request's I/O from another's context, so `src/routes/api/rpc.ts` builds and disposes it per request and buffers the (small JSON) body before disposing. A streaming RPC would need disposal tied to stream completion.
-- **Table rows have actions**: `/table` shows the current page with TanStack Table/Virtual; each row computes `useTaskActions` once and hands it to its checkbox and actions cells through context, so list and table share one implementation. It is `ssr: "data-only"`, so its data is server-loaded but the table renders on the client.
+- **Table rows have actions**: `/table` shows the current page with TanStack Table; each row computes `useTaskActions` once and hands it to its checkbox and actions cells through context, so list and table share one implementation. It is server-rendered like `/`; a page is at most 100 rows, so it renders every row ([ADR 0008](docs/adr/0008-table-full-ssr.md)).
 - **Theme**: one preference (`light | dark | system`) in `localStorage`, mirrored on `<html data-theme>` by a pre-paint inline script; `system` follows the OS in CSS. Every color token is one `light-dark()` pair in `panda.config.ts`; `globalCss` maps `data-theme` to `color-scheme`.
 - **Submit before hydration**: the create button stays disabled until React has hydrated (`useHydrated`); a native submit would put the fields in the URL and drop the task.
 - **SQL failures are defects**: `src/server/tasks.ts` uses `Effect.orDie` for `SqlError`; a broken statement has no meaningful recovery. Domain failures are the typed `TaskNotFound` / `TaskLocked` / `TaskConflict` union. A locked task refuses both toggle and delete; a stale `expectedVersion` is a conflict, not a silent overwrite. The E2E rollbacks use that conflict: another client locks and unlocks the row (version +2), so the tab's next write is stale.
