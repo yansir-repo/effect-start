@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { cloudflare } from "@cloudflare/vite-plugin";
@@ -53,6 +54,14 @@ const rpcContract = createHash("sha256")
   .slice(0, 16);
 
 /**
+ * The build's identity: the commit it was built from. Every Worker response
+ * names it (`x-build`, `src/start.ts`), so a deploy is settled when every
+ * response names the commit being deployed (`scripts/verify-deployed.mjs`).
+ * Deterministic: two builds of one commit are byte-identical.
+ */
+const build = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+
+/**
  * The judgments of the code CI can make, in one list. `ci` (and so the Workers
  * Builds build step and `verify`) runs exactly these. `build` is not a judgment:
  * it is the artifact the judgments allow.
@@ -90,7 +99,7 @@ export default defineConfig({
   // The OAuth callback and the E2E's base URL name this port: when it is
   // taken, `vp dev` fails instead of moving to another one.
   server: { port: 5173, strictPort: true },
-  define: { __RPC_CONTRACT__: JSON.stringify(rpcContract) },
+  define: { __RPC_CONTRACT__: JSON.stringify(rpcContract), __BUILD__: JSON.stringify(build) },
   plugins: process.env.VITEST
     ? []
     : [
