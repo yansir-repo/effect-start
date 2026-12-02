@@ -1,6 +1,6 @@
 # effect-start
 
-Live demo: <https://effect-start.yansir.workers.dev> — behind **Cloudflare Access**. Sign in with an allowed email; the E2E uses a service token from `.dev.vars`.
+Live demo: <https://effect-start.yansir.workers.dev> — **Sign in with Google**; only allowlisted addresses get in.
 
 A small, verified boilerplate for **TanStack Start (SSR) + Effect** on **Cloudflare Workers**:
 
@@ -12,7 +12,7 @@ A small, verified boilerplate for **TanStack Start (SSR) + Effect** on **Cloudfl
 - **RPC contract snapshot** (`docs/rpc-contract.json`/`.md`) and a server/client boundary gate
 - **window-count pagination**, cross-tab invalidation and a two-step delete
 - **CSP, provenance-based CSRF, timeout hardening**, payload-free telemetry (server spans + Web Vitals/client-error beacons, one key list; `docs/observability.md`), and a CI E2E job
-- **Cloudflare Access** authentication and **per-owner rows** (no cross-user reads or writes)
+- **Better Auth** (Google sign-in, sessions in D1, an allowlist checked at sign-in and on every request, no bypass) and **per-owner rows** (no cross-user reads or writes)
 - **URL-driven search/filter/pagination** via TanStack Router, decoded by plain rules proven equal to the schema, server-side in D1
 - **TanStack Table** on a fully server-rendered route (pages are bounded, so no virtualization)
 - **forms validated by the browser** from the schema's constraints (HTML `required`/`maxlength`/`pattern`, property-tested equal to the schema), live as you type; no form library
@@ -31,7 +31,7 @@ The domain is deliberately tiny (a task list) so the boundaries are visible; rep
 | Browser data | the route loader through a type-only RPC client (`src/core/web/rpc-client.ts`); the router's match is the only cache; no Effect           |
 | Forms        | native constraint validation from the schema's rules (`src/tasks/shared/rules.ts`); no form library                                       |
 | UI           | Panda CSS 2 (`strictTokens`, config recipes, PostCSS plugin) + Ark UI 5 (zag.js) in `src/components/ui/`, `lucide-react` icons            |
-| Auth         | Cloudflare Access at the edge + JWT verification (`jose`) in the Worker; `CurrentUser` service and `owner` column                         |
+| Auth         | Better Auth 1.7 (Google, D1 sessions, `ALLOWED_EMAILS`), answered by the request middleware; `CurrentUser` service and `owner` column     |
 | Data         | D1 through `@effect/sql-d1` (`D1Client` → `SqlClient`) with `SqlSchema` typed rows; migrations in `migrations/` applied by `cf`           |
 | URL state    | TanStack Router `validateSearch` = `parseFilter` (the `TaskFilter` decode in plain code), `loaderDeps`; server LIMIT/OFFSET + count       |
 | Table        | TanStack Table 8 (`useReactTable`, manual pagination); `/table` is server-rendered like `/`, rows carry the same actions as the list      |
@@ -51,7 +51,7 @@ browser ── loader / writes ── /api/rpc (Effect RPC, JSON) ──► Work
 - **Writes are safe to retry and conflict-aware.** `CreateTask` carries a client `commandId`; a retry returns the original row instead of inserting twice. Toggle/delete carry `expectedVersion`; SQL updates use `WHERE version = ?`, and a stale tab gets a typed `TaskConflict` rather than overwriting the other tab. Every successful write increments `version`.
 - **Errors are a closed tagged union.** `TaskNotFound`, `TaskLocked`, `TaskConflict` are `Schema.TaggedError` classes in the RPC error channel; the client branches on `_tag` (a conflict or not-found refetches the page). A CAS write that matches no row is explained by the row's current state, in the order of that write's predicates (exists → unlocked, for guarded writes → version): toggle/delete can fail `TaskLocked`; `SetTaskLocked` is guarded by version only, so its error union is `TaskNotFound | TaskConflict`. An HTTP 401 is handled in the RPC client: it reloads the document so the server can send it to sign-in, and the call never settles.
 - **Forms** are validated by the browser from the schema's rules: the title input carries `TITLE_CONSTRAINTS` (`required`, `maxlength`, `pattern`), the due date is `type="date"`, the priority options are the literals. `src/tasks/shared/rules.test.ts` proves the constraints accept exactly what `Title` decodes. A field shows its message once left or submitted, then on every keystroke; the server decodes the same input (`CreateTaskInput`) with the schema.
-- **Auth is a request property, resolved once.** `src/core/server/access.ts` verifies the Access JWT against the team JWKS + app AUD; `src/start.ts` does it once per request and passes `context.user` to the RPC route, the SSR preload and the CSV route. Local `cf dev` uses `dev@local`. Every SQL statement is scoped by `owner`, which the service reads from `CurrentUser` in its Effect context (not a parameter); `owner` has no column default. `requestLayer(user)` in `src/app/server/runtime.ts` is the one definition of a request's environment, and `runRequest` the one executable edge.
+- **Auth is a request property, resolved once** ([ADR 0012](docs/adr/0012-better-auth.md)). `src/core/server/auth.ts` reads the request's Better Auth session (one instance per request, sessions in D1) and admits it only if the provider verified the email and `ALLOWED_EMAILS` lists it; `src/start.ts` does that once per request, answers the sign-in paths itself (`/login`, `POST /login/google`, `POST /logout`, `/api/auth/*`) and passes `context.user` to the RPC route, the SSR loader and the CSV route. A signed-out page navigation goes to `/login`; the RPC answers 401. Every SQL statement is scoped by `owner` (the verified email), which the service reads from `CurrentUser` in its Effect context (not a parameter); `owner` has no column default. `requestLayer(user)` in `src/app/server/runtime.ts` is the one definition of a request's environment, and `runRequest` the one executable edge.
 - **Filters/pagination live in the URL.** `TaskFilter` is the RPC payload; the router's `validateSearch` is `parseFilter`, its decode in plain code (`rules.test.ts` proves them equal on arbitrary input); decoding trims `q` and `title`. One `whereFor` builds `WHERE owner … AND done … AND title LIKE … ESCAPE '\'` for the page and the fallback count; `matchesQuery` (`src/tasks/shared/query.ts`) is the same relation for the client (ASCII-only case fold, wildcards literal), and `src/tasks/server/tasks.test.ts` proves the two equal by property-testing the real `listTasks` on SQLite. Pages are `ORDER BY created_at, id`, a total order, so OFFSET pages partition it.
 - **No output validator in Start.** The RPC success schema is the output contract, for the browser and the SSR preload alike.
 
@@ -60,8 +60,8 @@ browser ── loader / writes ── /api/rpc (Effect RPC, JSON) ──► Work
 ```bash
 pnpm install                      # postinstall patches TypeScript with @effect/tsgo, runs panda codegen
 vp run db:migrate                   # local D1 in ./.cloudflare/state
-vp run db:seed                      # two demo tasks, one locked
-vp run dev                          # cf dev -> http://localhost:5173
+vp run db:seed                      # two demo tasks, one locked (the E2E identity's)
+vp run dev                          # http://localhost:5173 (fixed: Google's callback); sign in with Google
 ```
 
 Then, in another shell:
@@ -69,9 +69,11 @@ Then, in another shell:
 ```bash
 vp run e2e                          # Playwright Test, real Chrome: SSR, hydration, lock, rollbacks, filters, search history, table + actions, CSRF, theme, a11y, mobile, multi-tab
 UPDATE_ARIA=1 vp run e2e            # intentionally update docs/form.aria.yml
-# Deployed: BASE_URL=https://effect-start.yansir.workers.dev vp run e2e
-# (reads CF_ACCESS_CLIENT_ID/SECRET from the gitignored .dev.vars)
+# Staging: BASE_URL=https://effect-start-staging.yansir.workers.dev vp run e2e
+# (signs the E2E identity in with STAGING_BETTER_AUTH_SECRET from .dev.vars; never production)
 ```
+
+`.dev.vars` (gitignored) holds `vp dev`'s secrets: `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `ALLOWED_EMAILS` (your address, plus `e2e@effect-start.test` for the E2E).
 
 `vp run e2e` runs Playwright Test (`scripts/e2e/`) in Chrome (the system browser, `channel: "chrome"`; `CHROME_PATH` for another binary) and WebKit (install once: `pnpm exec playwright install webkit`); `--project chrome` runs one. It expects the dev server at `BASE_URL` (default `http://localhost:5173`). Every failed attempt keeps its trace (`retain-on-failure`): the first attempt's at `test-results/e2e/<test>/trace.zip`, a failed retry's at `<test>-retry1/trace.zip`; open one with `pnpm exec playwright show-trace <path>`, or open `playwright-report/`. A failure is retried once, and a pass on retry still fails the run.
 
@@ -125,7 +127,7 @@ The E2E never waits for a duration: an RPC gate holds each response until the sc
 Below the browser, three suites run in every gate (CI, `verify`, pre-push, the deploy job's build):
 
 - **The write contract** (`src/tasks/server/contract.test.ts`): a manifest with one entry per write RPC (how it is called, which guards its SQL carries, what "done" is). The runner generates, through the real RPC handlers and the production SQL on SQLite: fulfilment with `version` moving by exactly one; and the refusals — a stale version (`TaskConflict`), a missing row and **another owner's row** (`TaskNotFound`), a locked row for guarded writes (`TaskLocked`) — each proven to change **nothing** (the whole table, every owner, is identical before and after). `CreateTask` adds the idempotent replay. A new write RPC is one manifest entry.
-- **The built Worker** (`scripts/worker-smoke.mjs`, the last step of `vp run ci`): the exact `.cloudflare/output` the deploy uploads, booted in a local workerd (Miniflare) with a fresh D1 and every migration; it checks SSR, that every referenced asset was built, the RPC over the real JSON wire, the CSRF refusal, the CSV and the table routes, then prints `{"ok":true,...}`. No port, no account, no token. Cloudflare Access is not covered: the smoke runs as the development user (`DEV_AUTH` overridden to `"1"`).
+- **The built Worker** (`scripts/worker-smoke.mjs`, the last step of `vp run ci`): the exact `.cloudflare/output` the deploy uploads, booted in a local workerd (Miniflare) with a fresh D1 and every migration; it checks sign-in (a signed-out page goes to `/login`, the RPC answers 401, starting Google sign-in redirects with a `SameSite=Lax` state cookie, a session off the allowlist is refused, sign-out ends a session), then as the signed-in E2E identity SSR, that every referenced asset was built, the RPC over the real JSON wire, the CSRF refusal, the CSV and the table routes, and prints `{"ok":true,...}`. No port, no account, no network: Google is not called.
 - **The gate's shape** (`src/gate.test.ts`): properties of the task table, each a failure this repository had — a push must judge everything CI judges plus the Effect scanner; nothing may load `vite.config.ts` between a build and what reads its output; `verify`'s dry-run must check the build `verify` just made; no task deploys.
 
 ## Deploy
@@ -154,7 +156,7 @@ vp run contract:update
 
 Do not hand-edit the generated files. Two companion gates:
 
-- `vp run build` fails if a server-only module (`src/{core,tasks,app}/server/*` other than `preload.ts`, whose server branch Start compiles out, `cloudflare:*`, `@effect/sql*`, `jose`, `@tanstack/react-start/server`) is in the **client bundle's module graph** (`vite.config.ts`). It sees re-exports and dynamic imports, which a source grep cannot.
+- `vp run build` fails if a server-only module (`src/{core,tasks,app}/server/*` other than `preload.ts`, whose server branch Start compiles out, `cloudflare:*`, `effect`/`@effect/*`, `@tanstack/react-start/server`) is in the **client bundle's module graph** (`vite.config.ts`). It sees re-exports and dynamic imports, which a source grep cannot.
 - `vp run check:boundaries` is source policy: no `createServerFn` (the RPC is the only data endpoint), and every `Effect.run*` runner only in the two executable edges.
 
 `title` is "non-blank after trim", enforced at decode with `isPattern(/\S/)`. Effect 4.0.5 does not export `isPattern` to JSON Schema, so the snapshot shows only `maxLength` for it.
@@ -170,7 +172,8 @@ src/core/shared/csv.ts          CSV cell escaping + formula neutralization, toCs
 src/tasks/shared/csv.ts         the task export's columns over toCsv (tested)
 src/core/shared/contract-version.ts  the RPC contract hash a request names; 409 on another build's
 src/core/shared/locale.ts       locale/date formatting (UTC contract)
-src/core/server/access.ts       Access JWT -> User (local dev -> dev@local)
+src/core/server/auth.ts         Better Auth per request (Google, D1), the allowlist, requireUser
+src/core/server/auth-routes.ts  the sign-in paths (/login, /login/google, /logout, /api/auth/*) and refusals
 src/core/server/user.ts         CurrentUser service + User type
 src/core/server/d1.ts           the request-scoped D1Client layer (Effect SQL)
 src/tasks/server/tasks.ts        owner-scoped, filtered/paginated SqlSchema queries + CAS/idempotency
@@ -178,7 +181,7 @@ src/tasks/server/handlers.ts     handlers = the service functions, user-scoped
 src/app/server/runtime.ts      requestLayer (D1 + user) and runRequest, the one executable edge
 src/tasks/server/tasks.test.ts   SQL ≡ client filter, property-tested on node:sqlite with all migrations
 src/app/server/preload.ts      loadTasks (isomorphic loader: ListTasks in-process on the server, over HTTP in the browser)
-src/start.ts               request middleware: headers, log, Access gate -> context.user
+src/start.ts               request middleware: headers, log, CSRF, session gate -> context.user
 src/core/web/rpc-client.ts      type-only browser RPC client: 15s timeout, 401 and contract reloads (wire tested)
 src/core/web/platform.ts        the browser's timer, clock and router error (its one effect-scan adapter)
 src/core/web/stale-build.ts     first <head> script: a missing document asset reloads once
@@ -223,39 +226,26 @@ src/gate.test.ts           the gate's shape, as properties of vite.config.ts
 
 ## Deploy
 
-This checkout is wired to two targets, `TARGETS` in `cloudflare.config.ts` (the one place their ids live): **production** (`effect-start`, D1 `effect-start-db`, <https://effect-start.yansir.workers.dev>) and **staging** (`effect-start-staging`, D1 `effect-start-staging-db`, <https://effect-start-staging.yansir.workers.dev>), each behind its own Access application with the same policies.
+This checkout is wired to two targets, `TARGETS` in `cloudflare.config.ts` (the one place their ids live): **production** (`effect-start`, D1 `effect-start-db`, <https://effect-start.yansir.workers.dev>) and **staging** (`effect-start-staging`, D1 `effect-start-staging-db`, <https://effect-start-staging.yansir.workers.dev>), each with its own Better Auth secret and allowlist.
 
 For a fresh account:
 
 ```bash
 cf d1 create --name effect-start-db           # and effect-start-staging-db
-# put both ids, Worker names and Access AUDs in TARGETS (cloudflare.config.ts)
+# put both ids and Worker names in TARGETS (cloudflare.config.ts)
+# set each Worker's secrets: BETTER_AUTH_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, ALLOWED_EMAILS
+cf workers secrets bulk-edit --worker effect-start-staging --secrets @secrets.json
 vp run verify                                 # gate + build + production dry-run
 node scripts/deploy.mjs staging               # remote migrations, then the build with staging's name/env
 node scripts/seed-remote.mjs staging          # demo rows for the E2E identity (staging only)
 node scripts/deploy.mjs production
 ```
 
-`scripts/deploy.mjs` uploads exactly what the last build wrote (`--prebuilt`), so run it right after `vp run verify` (or `vp run ci`), with no `vp run` in between. CI needs the repository secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`.
+`scripts/deploy.mjs` uploads exactly what the last build wrote (`--prebuilt`), so run it right after `vp run verify` (or `vp run ci`), with no `vp run` in between. CI needs the repository secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `STAGING_BETTER_AUTH_SECRET` (to sign the staging E2E session).
 
-### Cloudflare Access
+### Sign-in
 
-This deployment is protected by the Access app **effect-start** on `nosunthx.cloudflareaccess.com`:
-
-- member policy: `member@example.com`, `member2@example.com` (email OTP);
-- `non_identity` policy for the **`effect-start-e2e`** service token (used by the deployed E2E);
-- `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are plain bindings in `cloudflare.config.ts`;
-- `src/start.ts` gates every request, `src/core/server/access.ts` verifies the JWT (`jose` + the team JWKS) and returns `User`; the RPC route and the SSR preload pass that user into owner-scoped SQL.
-
-Local `cf dev` has no Access and uses `dev@local`. For a fresh account, create the Access app, member policy and service token in the dashboard/API (the `cf` CLI logs in but does not create Access apps), copy the app `aud` into `ACCESS_AUD`, and put the service token in the gitignored `.dev.vars`:
-
-```bash
-CF_ACCESS_CLIENT_ID=...
-CF_ACCESS_CLIENT_SECRET=...
-BASE_URL=https://effect-start.yansir.workers.dev vp run e2e
-```
-
-Demo rows are seeded per identity: `member@example.com` and the service token each have a normal + locked task. A new identity starts with an empty list.
+Google's OAuth client lists one callback per origin: `http://localhost:5173/api/auth/callback/google`, and the same path on the staging and production URLs. Production's `ALLOWED_EMAILS` is the owner's address only; staging's adds `e2e@effect-start.test`, the E2E identity, which no provider can verify (a `.test` domain): only a session written into staging's D1 and signed with staging's secret is that user. Production is never given one. Demo rows (`seed.sql`) belong to the E2E identity; a person starts with an empty list.
 
 ## Do you need Drizzle (or another ORM)?
 
@@ -291,14 +281,14 @@ For this boilerplate, all access goes through one `D1Client` per request: no ses
 ## Notes and known edges
 
 - **Generated Env**: `vp run check:types` runs `cf workers types` (the config is the source) and writes `.cloudflare/types/index.d.ts`; it is gitignored, so a fresh clone regenerates it on typecheck. Do not hand-write `Cloudflare.Env`.
-- **Access identity**: a person is keyed by email, a service token by `service:<client_id>` (its JWT has `common_name`, not `email`). The E2E token's rows are separate from `member@example.com`'s rows by design.
-- **Local auth is explicit**: `DEV_AUTH` is `"1"` only in the development config and `"0"` in production; `requireUser` also requires a local hostname. There is no production default bypass.
+- **Identity**: a person is keyed by the email the provider verified, lowercased. Rows owned under Cloudflare Access (before ADR 0012) were keyed the same way and stay their owner's.
+- **No auth bypass**: there is no development flag or hostname exception; locally you sign in with Google, and the machines (smoke, E2E) carry a real session of the E2E identity.
 - **Response hardening**: request middleware sets `Cache-Control: private, no-store`, `nosniff`, `Referrer-Policy`, `X-Frame-Options`, a framing CSP, and HSTS on HTTPS. Cross-site writes get a 403 (see CSP + CSRF).
 - **CSV export** neutralizes cells starting with `= + - @`, tab or CR and quotes CR/LF, so spreadsheet formula injection cannot ride a task title.
 - **Pagination total** comes from `COUNT(*) OVER()` in the same non-empty page query; a truly empty page falls back to one count so the client can clamp.
 - **Cross-tab invalidation** uses a singleton `BroadcastChannel`; a tab does not receive its own post. The receiving tab reloads its route.
 - **Delete is confirmed** in an `AlertDialog` (Delete → Delete/Keep). The E2E exercises both the removal and the stale-version refusal through it.
-- **CSP + CSRF**: over HTTPS, scripts run by nonce only (`script-src 'self' 'nonce-…'`, a fresh nonce per request, stamped by the router and the root on every inline script); `style-src` still allows inline style attributes, which Ark/zag render server-side. CSRF is checked by provenance (`createCsrfMiddleware`): server-function calls and unsafe-method requests must be `Sec-Fetch-Site: same-origin` (or carry a same-origin `Origin`/`Referer`), else 403. Requests with none of those headers are machine clients (service token) and still need Access. The residual gap is a legacy browser that sends neither Fetch Metadata nor `Origin` on a cross-site POST; there the Access cookie's SameSite setting is the defence. (The earlier `pk_csrf` double-submit cookie was `SameSite=Strict` and only checked when present, so it was skipped in exactly the cross-site case.)
+- **CSP + CSRF**: over HTTPS, scripts run by nonce only (`script-src 'self' 'nonce-…'`, a fresh nonce per request, stamped by the router and the root on every inline script); `style-src` still allows inline style attributes, which Ark/zag render server-side. CSRF is checked by provenance (`createCsrfMiddleware`): server-function calls and unsafe-method requests must be `Sec-Fetch-Site: same-origin` (or carry a same-origin `Origin`/`Referer`), else 403. Requests with none of those headers are machine clients and still need a session. A legacy browser that sends neither Fetch Metadata nor `Origin` on a cross-site POST also sends no session: every Better Auth cookie is `SameSite=Lax`, set in the config and asserted by the smoke. (The earlier `pk_csrf` double-submit cookie was `SameSite=Strict` and only checked when present, so it was skipped in exactly the cross-site case.)
 - **Timeout**: the browser RPC fetch aborts after 15 seconds via `AbortSignal.timeout` (`src/core/web/rpc-client.ts`); offline/slow networks surface as a `Defect` with a retry message.
 - **Telemetry**: Web Vitals, uncaught errors (class + script position, never the message) and unhandled rejections are `TelemetryEvent` beacons to `/api/telemetry`, which decodes them and logs the decoded value; every Effect span in a request is one structured log line with its outcome tag. One key list bounds both, and `vp run observe` reads only it. It is a hook for an exporter, not durable storage (`docs/observability.md`).
 - **ARIA snapshot vs pixels**: the E2E gates a platform-stable ARIA snapshot of the form; pixel screenshots are intentionally not used because font/subpixel baselines differ across CI OSes. Full UI translation is also out of scope: locale/date formatting and `lang` are centralized, copy is still English.

@@ -36,8 +36,7 @@ let owners = 0;
 
 describe("listTasks ≡ matchesQuery", () => {
   const db = migratedDatabase();
-  const layer = (owner: string) =>
-    testRequestLayer(db, { id: owner, kind: "person" }, TASK_SPAN_ATTRIBUTE_KEYS);
+  const layer = (owner: string) => testRequestLayer(db, { id: owner }, TASK_SPAN_ATTRIBUTE_KEYS);
 
   it.effect.prop("the server page is the client's filter, in the same order", [Case], ([sample]) =>
     Effect.gen(function* () {

@@ -40,7 +40,7 @@ export const rpcCall = <A, E>(
   call: (client: RpcClient.FromGroup<typeof TasksRpcs>) => Effect.Effect<A, E>,
 ): Effect.Effect<A, E, SqlClient.SqlClient | CurrentUser> =>
   rpcInProcess(TasksRpcs, { spanPrefix: SPAN_PREFIX }).pipe(
-    Effect.flatMap(call),
+    Effect.flatMap(({ client, end }) => Effect.onExit(call(client), () => end)),
     Effect.scoped,
     Effect.provide(TasksHandlers),
   );

@@ -4,7 +4,7 @@
     {
       "path": "src/app/server/runtime.ts",
       "owner": "Request runtime (Start middleware, SSR loader, server routes)",
-      "reason": "Start's middleware, route loaders and server routes are Promise APIs. runRequest is the one place an Effect program becomes a Promise; runForUser (requestLayer: D1 + the verified user), runRpc (an in-process RPC call for the SSR preload) and authenticate (the Access check as an Exit) are built on it.",
+      "reason": "Start's middleware, route loaders and server routes are Promise APIs. runRequest is the one place an Effect program becomes a Promise; runForUser (requestLayer: D1 + the verified user), runRpc (an in-process RPC call for the SSR preload) and gate (the session check: a sign-in path's Response, a refusal, or the User) are built on it.",
       "execution": {
         "lifecycle": "exported-function",
         "runners": ["Effect.runPromise"],
@@ -24,7 +24,7 @@
     {
       "path": "src/start.ts",
       "owner": "Start request middleware",
-      "reason": "The Access gate returns a native 401 Response before the router runs; this is the HTTP boundary, not application data handling.",
+      "reason": "The session gate returns the sign-in paths' native Responses and refusals (from src/app/server/runtime.ts gate) before the router runs; this is the HTTP boundary, not application data handling.",
       "rules": ["EFF402"]
     },
     {
@@ -44,6 +44,12 @@
       "owner": "Browser platform primitives",
       "reason": "The browser runs no Effect (docs/adr/0011-effect-stays-on-the-server.md), so it has no Clock, Effect.sleep or typed failure channel. Its debounce timer (setTimeout), its wall clock (the date input's default) and the router's thrown error (validateSearch and the loader signal failure by throwing) are this file's three functions and are used nowhere else in src/.",
       "rules": ["EFF022", "EFF024", "EFF025", "EFF026", "EFF032"]
+    },
+    {
+      "path": "src/core/server/auth-routes.ts",
+      "owner": "Sign-in HTTP boundary",
+      "reason": "The request middleware answers the sign-in paths before any route (docs/adr/0012-better-auth.md): the static sign-in page, the redirect that starts Google sign-in and the one that ends a session (both carrying Better Auth's Set-Cookie), and the redirect or status that refuses a request without an allowed session. Better Auth's own handler and API are Promise and Response APIs; the platform Response is the product here.",
+      "rules": ["EFF402"]
     }
   ],
   "hostTooling": [

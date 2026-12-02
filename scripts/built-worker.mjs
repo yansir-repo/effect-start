@@ -6,15 +6,17 @@
  * `perf-lab.mjs` (with the static assets served as the platform serves them,
  * `_headers` included).
  *
- * The artifact's `DEV_AUTH` binding is "0"; it is overridden to "1" so a
- * localhost request is the development user (`requireUser` still checks the
- * hostname). Cloudflare Access needs a real team and is not simulated.
+ * Sign-in is the artifact's own Better Auth: its secrets are test values here
+ * (`BETTER_AUTH_URL` is the local origin), the allowlist is the E2E identity,
+ * and `signIn()` writes a live session the way a Google sign-in would and
+ * returns its signed cookie (`scripts/session.mjs`). Google is not called.
  */
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { convertV4MiniflareOptions, Miniflare, NoOpLog } from "miniflare";
+import { E2E_EMAIL, newSession, sessionCookie } from "./session.mjs";
 
 export const root = path.resolve(import.meta.dirname, "..");
 /**
@@ -39,10 +41,9 @@ export const builtConfig = (caller) => {
   return JSON.parse(fs.readFileSync(file, "utf8"));
 };
 
-/** The statements of one SQL file: comment lines dropped, split on `;`. */
-const statements = (file) =>
-  fs
-    .readFileSync(file, "utf8")
+/** The statements of one SQL text: comment lines dropped, split on `;`. */
+const statementsOf = (text) =>
+  text
     .split("\n")
     .filter((line) => !line.trimStart().startsWith("--"))
     .join("\n")
@@ -50,10 +51,16 @@ const statements = (file) =>
     .map((statement) => statement.trim())
     .filter((statement) => statement !== "");
 
+/** Run every statement of one SQL text, in order. */
+const runSqlText = async (db, text) => {
+  for (const statement of statementsOf(text)) await db.prepare(statement).run();
+};
+
 /** Run every statement of the given SQL files, in order. */
 export const runSql = async (db, files) => {
   for (const file of files)
-    for (const statement of statements(file)) await db.prepare(statement).run();
+    for (const statement of statementsOf(fs.readFileSync(file, "utf8")))
+      await db.prepare(statement).run();
 };
 
 /**
@@ -71,7 +78,20 @@ export const migrationFiles = () => {
     .map((name) => path.join(dir, name));
 };
 
-export const bootBuiltWorker = async ({ caller, assets = false, quiet = false }) => {
+/** The built Worker's origin under Miniflare, and its test sign-in secrets. */
+export const LOCAL_ORIGIN = "http://localhost";
+const TEST_SECRETS = {
+  BETTER_AUTH_SECRET: "built-worker-test-secret-0123456789abcdef",
+  GOOGLE_CLIENT_ID: "built-worker-test-client",
+  GOOGLE_CLIENT_SECRET: "built-worker-test-client-secret",
+};
+
+export const bootBuiltWorker = async ({
+  caller,
+  assets = false,
+  quiet = false,
+  allowed = E2E_EMAIL,
+}) => {
   const config = builtConfig(caller);
   const bundle = path.join(output, "bundle");
   const main = path.join(bundle, config.manifest.mainModule);
@@ -98,7 +118,12 @@ export const bootBuiltWorker = async ({ caller, assets = false, quiet = false })
       modulesRoot: bundle,
       compatibilityDate: config.compatibilityDate,
       compatibilityFlags: config.compatibilityFlags,
-      bindings: { ...textBindings, DEV_AUTH: "1" },
+      bindings: {
+        ...textBindings,
+        ...TEST_SECRETS,
+        BETTER_AUTH_URL: LOCAL_ORIGIN,
+        ALLOWED_EMAILS: allowed,
+      },
       d1Databases: { DB: config.env.DB.id },
       d1Persist: persist,
       ...(assets
@@ -120,7 +145,14 @@ export const bootBuiltWorker = async ({ caller, assets = false, quiet = false })
     .getD1Database("DB")
     .then((db) => runSql(db, migrationFiles()).then(() => db))
     .catch((error) => dispose().then(() => Promise.reject(error)));
-  return { mf, db, dispose };
+  /** A live session of `email` (the E2E user), as a `cookie` request header value. */
+  const signIn = async (email = E2E_EMAIL) => {
+    const { token, sql } = newSession({ email });
+    await runSqlText(db, sql);
+    const cookie = await sessionCookie(token, TEST_SECRETS.BETTER_AUTH_SECRET, LOCAL_ORIGIN);
+    return `${cookie.name}=${cookie.value}`;
+  };
+  return { mf, db, dispose, signIn };
 };
 
 /**

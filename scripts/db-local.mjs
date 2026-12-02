@@ -9,13 +9,11 @@
  * stops it once the JSON result is complete. Local D1 has no query endpoint;
  * `seed` writes the SQLite file directly (sqlite3 is a host dependency).
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
-import path from "node:path";
 
 import { D1_DATABASE_ID as DB_ID } from "../cloudflare.config.ts";
-const STATE = ".cloudflare/state";
-const D1_DIR = path.join(STATE, "v3/d1/miniflare-D1DatabaseObject");
+import { localDatabase, localSql, STATE } from "./d1-local.mjs";
 
 function migrate() {
   const child = spawn(
@@ -47,24 +45,9 @@ function migrate() {
 }
 
 function seed() {
-  const sql = fs.readFileSync("migrations/seed/seed.sql");
-  const dbs = fs.existsSync(D1_DIR)
-    ? fs
-        .readdirSync(D1_DIR)
-        .filter((file) => file.endsWith(".sqlite") && file !== "metadata.sqlite")
-    : [];
-  if (dbs.length !== 1) {
-    throw new Error(
-      `expected one local D1 database in ${D1_DIR}, found ${dbs.length}; run db:migrate first`,
-    );
-  }
-  const db = path.join(D1_DIR, dbs[0]);
-  const result = spawnSync("sqlite3", [db], { input: sql, encoding: "utf8" });
-  if (result.status !== 0) throw new Error(result.stderr || "sqlite3 failed");
-  const count = spawnSync("sqlite3", [db, "SELECT COUNT(*) FROM tasks"], {
-    encoding: "utf8",
-  }).stdout.trim();
-  console.log(`seeded ${db} (${count} tasks)`);
+  localSql(fs.readFileSync("migrations/seed/seed.sql", "utf8"));
+  const count = localSql("SELECT COUNT(*) FROM tasks").trim();
+  console.log(`seeded ${localDatabase()} (${count} tasks)`);
 }
 
 const command = process.argv[2];

@@ -13,7 +13,7 @@ import { migratedDatabase, testRequestLayer } from "../../core/server/testing/sq
  * Worker uses), and the beacon route's handler.
  */
 
-const ME = { id: "alice@example.com", kind: "person" } as const;
+const ME = { id: "alice@example.com" } as const;
 const TITLE = "Quarterly plan for Acme";
 
 interface Line {

@@ -1,9 +1,10 @@
-import { Effect, type Exit, type Layer } from "effect";
+import { Effect, type Layer } from "effect";
 import type { SqlClient } from "effect/sql";
 import { env } from "cloudflare:workers";
 import type { RpcClient } from "effect/rpc";
 import type { TasksRpcs } from "../../tasks/shared/rpc.ts";
-import { AccessDenied, requireUser } from "../../core/server/access.ts";
+import { AccessDenied, requireUser } from "../../core/server/auth.ts";
+import { authRoute, refusal } from "../../core/server/auth-routes.ts";
 import { requestEnvironment } from "../../core/server/environment.ts";
 import { SPAN_ATTRIBUTE_KEYS } from "../telemetry.ts";
 import { listAllTasks } from "../../tasks/server/tasks.ts";
@@ -33,9 +34,18 @@ export const runForUser = <A, E>(
   program: Effect.Effect<A, E, SqlClient.SqlClient | CurrentUser>,
 ): Promise<A> => runRequest(Effect.provide(program, requestLayer(user)));
 
-/** The Access check as an Exit, so the middleware chooses `next()` or a 401. */
-export const authenticate = (request: Request): Promise<Exit.Exit<User, AccessDenied>> =>
-  runRequest(Effect.exit(requireUser(request)));
+/**
+ * The request middleware's verdict: a sign-in path's response, the refusal
+ * of a request without an allowed session, or the verified user.
+ */
+export const gate = (request: Request): Promise<Response | User> =>
+  authRoute(request) ??
+  runRequest(
+    Effect.match(requireUser(request), {
+      onFailure: (denied) => refusal(request, denied),
+      onSuccess: (user) => user,
+    }),
+  );
 
 /**
  * An RPC call made by the server for this request's user (the SSR preload,
@@ -49,7 +59,10 @@ export const runRpc = <A, E>(
 ): Promise<A> =>
   runRequest(
     Effect.fromNullishOr(user).pipe(
-      Effect.mapError(() => new AccessDenied({ message: "no verified user for this request" })),
+      Effect.mapError(
+        () =>
+          new AccessDenied({ reason: "signed-out", message: "no verified user for this request" }),
+      ),
       Effect.flatMap((verified) => Effect.provide(rpcCall(call), requestLayer(verified))),
     ),
   );

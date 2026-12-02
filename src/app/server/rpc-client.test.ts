@@ -11,7 +11,7 @@ import { migratedDatabase, testRequestLayer } from "../../core/server/testing/sq
  * JSON protocol, so an Effect upgrade that changes the protocol fails here.
  */
 
-const ME = { id: "alice@example.com", kind: "person" } as const;
+const ME = { id: "alice@example.com" } as const;
 
 const serve = () => {
   const db = migratedDatabase();

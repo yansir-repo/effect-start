@@ -1,6 +1,5 @@
 import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
-import { Exit } from "effect";
-import { authenticate } from "./app/server/runtime.ts";
+import { gate } from "./app/server/runtime.ts";
 
 /**
  * A fresh CSP nonce per request: 128 random bits, base64. The router stamps it
@@ -41,10 +40,9 @@ const withSecurityHeaders = (request: Request, response: Response, nonce: string
 };
 
 /**
- * Request middleware: security headers wrap every response, then a log line
- * and the Worker-side Access check. The edge redirects browsers to the Access
- * login; this gate is the defense-in-depth for direct requests, and it hands
- * the verified user to everything downstream.
+ * Request middleware: security headers wrap every response, then a log line,
+ * the CSRF check and the session check, which answers the sign-in paths
+ * itself and hands the verified user to everything downstream.
  */
 const securityHeaders = createMiddleware({ type: "request" }).server(({ next, request }) => {
   const nonce = freshNonce();
@@ -75,16 +73,14 @@ const csrf = createCsrfMiddleware({
   allowRequestsWithoutOriginCheck: true,
 });
 
-const requireAccess = createMiddleware({ type: "request" }).server(({ next, request }) => {
-  // The one place a request becomes a `User`: routes and the SSR preload read
-  // `context.user` instead of verifying the JWT again.
-  return authenticate(request).then((exit) =>
-    Exit.isSuccess(exit)
-      ? next({ context: { user: exit.value } })
-      : new Response("Unauthorized", { status: 401 }),
-  );
-});
+const requireSession = createMiddleware({ type: "request" }).server(({ next, request }) =>
+  // The one place a request becomes a `User`: sign-in paths and refusals are
+  // answered here, and routes and the SSR loader read `context.user`.
+  gate(request).then((verdict) =>
+    verdict instanceof Response ? verdict : next({ context: { user: verdict } }),
+  ),
+);
 
 export const startInstance = createStart(() => ({
-  requestMiddleware: [securityHeaders, logRequest, csrf, requireAccess],
+  requestMiddleware: [securityHeaders, logRequest, csrf, requireSession],
 }));

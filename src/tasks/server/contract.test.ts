@@ -22,7 +22,7 @@ import { TASK_SPAN_ATTRIBUTE_KEYS } from "./telemetry.ts";
  * A new write RPC is one entry here; its refusals are not hand-written.
  */
 
-const ME = { id: "alice@example.com", kind: "person" } as const;
+const ME = { id: "alice@example.com" } as const;
 const OTHER = "mallory@example.com";
 
 interface Row {

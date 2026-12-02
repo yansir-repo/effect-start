@@ -20,7 +20,7 @@
  * appears, the document's own "interactive" (`useHydrated` in `__root.tsx`).
  * Prints the median per route.
  *
- * Caveats: localhost has no edge latency, Access redirect or remote D1, so
+ * Caveats: localhost has no edge latency, sign-in redirect or remote D1, so
  * absolute TTFB is optimistic; gzip stands in for brotli. Differences between
  * two builds measured the same way are what this is for.
  */
@@ -42,22 +42,24 @@ if (!Number.isInteger(runs) || runs < 1 || runs > 50) {
 }
 const asJson = process.argv.includes("--json");
 
-const { mf, db, dispose } = await bootBuiltWorker({
+const { mf, db, dispose, signIn } = await bootBuiltWorker({
   caller: "perf-lab",
   assets: true,
   quiet: true,
 });
 await runSql(db, [path.join(root, "migrations", "seed", "seed.sql")]);
+// Every request is the E2E identity's (the seed's owner): the proxy adds its session.
+const cookie = await signIn();
 const { pages } = await startRoutes();
 
 const compressible = /text|javascript|json|css|svg/;
 const server = http.createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
-  const { "accept-encoding": acceptEncoding = "", ...headers } = request.headers;
+  const { "accept-encoding": acceptEncoding = "", cookie: _cookie, ...headers } = request.headers;
   const answer = await mf.dispatchFetch(`http://localhost${request.url}`, {
     method: request.method,
-    headers,
+    headers: { ...headers, cookie },
     body: chunks.length > 0 ? Buffer.concat(chunks) : undefined,
     redirect: "manual",
   });

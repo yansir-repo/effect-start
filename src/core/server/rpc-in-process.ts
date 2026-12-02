@@ -1,4 +1,4 @@
-import { Effect, type Scope } from "effect";
+import { Deferred, Effect, type Scope } from "effect";
 import { type Rpc, RpcClient, type RpcGroup, RpcServer } from "effect/rpc";
 
 /**
@@ -16,21 +16,37 @@ export const rpcInProcess = <Rpcs extends Rpc.Any>(
   group: RpcGroup.RpcGroup<Rpcs>,
   options: { readonly spanPrefix: string },
 ): Effect.Effect<
-  RpcClient.RpcClient<Rpcs>,
+  {
+    readonly client: RpcClient.RpcClient<Rpcs>;
+    /**
+     * End the client as a transport does: the server finishes every request
+     * it is running (its span included) and then ends the client. Closing the
+     * scope before that would interrupt a request that already answered, and
+     * its span would say `interrupted`.
+     */
+    readonly end: Effect.Effect<void>;
+  },
   never,
   Scope.Scope | Rpc.ToHandler<Rpcs> | Rpc.Middleware<Rpcs> | Rpc.MiddlewareClient<Rpcs>
 > =>
   Effect.gen(function* () {
+    const ended = yield* Deferred.make<void>();
     // oxlint-disable-next-line prefer-const -- the server's reply path closes over the client made after it
     let client!: Effect.Success<ReturnType<typeof RpcClient.makeNoSerialization<Rpcs, never>>>;
     const server = yield* RpcServer.makeNoSerialization(group, {
       spanPrefix: options.spanPrefix,
-      onFromServer: (response) => client.write(response),
+      onFromServer: (response) =>
+        response._tag === "ClientEnd"
+          ? Deferred.succeed(ended, undefined).pipe(Effect.asVoid)
+          : client.write(response),
     });
     client = yield* RpcClient.makeNoSerialization(group, {
       supportsAck: true,
       disableTracing: true,
       onFromClient: ({ message }) => server.write(0, message),
     });
-    return client.client;
+    return {
+      client: client.client,
+      end: Effect.andThen(server.write(0, { _tag: "Eof" }), Deferred.await(ended)),
+    };
   });

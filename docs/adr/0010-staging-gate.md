@@ -1,6 +1,6 @@
 # ADR 0010 — Production deploys only the build staging passed
 
-Status: accepted · replaces the Workers Builds deploy (see "Removed")
+Status: accepted · replaces the Workers Builds deploy (see "Removed") · its Access parts (staging's Access application, the E2E service token) are superseded by [0012](0012-better-auth.md)
 Trigger: a push to `main` went straight to production; the browser E2E ran against a local dev server, and the deployed E2E wrote its test rows into the production D1.
 Rule: [AGENTS.md › Style](../../AGENTS.md) · code: `cloudflare.config.ts` (`TARGETS`, `workerEnv`), `scripts/deploy.mjs`, `scripts/seed-remote.mjs`, `scripts/verify-deployed.mjs`, `.github/workflows/verify.yml` (`deploy` job) · enforced: `src/gate.test.ts` ("production deploys only after staging passed")
 

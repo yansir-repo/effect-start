@@ -42,6 +42,17 @@ jobs:
       # Chrome is the runner's own; WebKit is Playwright's build.
       - run: pnpm exec playwright install --with-deps webkit
       - run: sudo apt-get install -y sqlite3
+      # `vp dev` reads its secrets from .dev.vars: a throwaway signing secret
+      # and the E2E identity as the allowlist (Google is never called here).
+      - name: Local secrets
+        run: |
+          umask 077
+          {
+            echo "BETTER_AUTH_SECRET=$(openssl rand -base64 48 | tr -d '\n')"
+            echo "GOOGLE_CLIENT_ID=ci-unused"
+            echo "GOOGLE_CLIENT_SECRET=ci-unused"
+            echo "ALLOWED_EMAILS=e2e@effect-start.test"
+          } > .dev.vars
       - run: pnpm exec vp run db:migrate
       - run: pnpm exec vp run db:seed
       - name: Start local Worker
@@ -79,8 +90,8 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+      # Signs the staging E2E session (scripts/session.mjs); staging's own secret.
+      STAGING_BETTER_AUTH_SECRET: ${{ secrets.STAGING_BETTER_AUTH_SECRET }}
     steps:
       - uses: actions/checkout@v4
         with:

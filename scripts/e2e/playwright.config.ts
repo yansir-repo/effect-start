@@ -1,10 +1,11 @@
 import { availableParallelism } from "node:os";
 import { defineConfig, devices } from "@playwright/test";
-import { access, base } from "./env.ts";
+import { base, SESSION_STATE } from "./env.ts";
 
 /**
  * Browser-level proof of the app's claims, against a running server
- * (`vp run dev`, or BASE_URL with the Access service token in .dev.vars).
+ * (`vp run dev`, or BASE_URL=<staging URL>), signed in as the E2E identity
+ * (`global-setup.ts`).
  *
  * Tests run in parallel against one database and one user: each test owns its
  * rows (`rows` fixture: a unique title tag, removed afterwards) and reads its
@@ -35,7 +36,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   use: {
     baseURL: base,
-    extraHTTPHeaders: access,
+    storageState: SESSION_STATE,
     trace: "retain-on-failure",
   },
   // The engines our users bring: Chrome (the system browser; Chromium-based

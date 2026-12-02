@@ -7,7 +7,7 @@ import {
   createRootRoute,
   useRouter,
 } from "@tanstack/react-router";
-import { DownloadIcon } from "lucide-react";
+import { DownloadIcon, LogOutIcon } from "lucide-react";
 import { css } from "styled-system/css";
 import { button, toggle } from "styled-system/recipes";
 import appCss from "../app.css?url";
@@ -155,6 +155,18 @@ function RootDocument(): ReactNode {
                 <span className={css({ smDown: { srOnly: true } })}>Export CSV</span>
               </a>
               <ThemeToggle />
+              {/* A plain form post: signing out works before (or without) hydration. */}
+              <form method="post" action="/logout">
+                <button
+                  type="submit"
+                  className={button({ variant: "ghost", size: "iconSm" })}
+                  aria-label="Sign out"
+                  title="Sign out"
+                  data-testid="sign-out"
+                >
+                  <LogOutIcon />
+                </button>
+              </form>
             </div>
           </div>
         </header>

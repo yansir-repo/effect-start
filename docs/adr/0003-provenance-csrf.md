@@ -1,6 +1,6 @@
 # ADR 0003 — CSRF is request provenance, not a token
 
-Status: accepted (since `566d6da`; replaced the `pk_csrf` double-submit cookie)
+Status: accepted (since `566d6da`; replaced the `pk_csrf` double-submit cookie) · revisited by [0012](0012-better-auth.md): see "Since 0012"
 Trigger: the double-submit cookie was skipped in exactly the cross-site case.
 Rule: [AGENTS.md › Boundaries › CSRF](../../AGENTS.md) · code: `csrf` in `src/start.ts`; the `csrf` check in `scripts/e2e.mjs`
 
@@ -31,3 +31,7 @@ Residual gap: a legacy browser that sends neither Fetch Metadata nor `Origin` on
 ## Removal condition
 
 Any of: a supported browser that sends neither Fetch Metadata nor `Origin` on cross-site POST; a browser client on another origin that must call `/api/rpc` (needs CORS + an explicit origin allowlist or a token); or Access stops being the only browser credential (a first-party session cookie would need its own `SameSite` review). Then this ADR is revisited, not the middleware's `filter` widened.
+
+## Since 0012
+
+Access is gone; the browser credential is the first-party Better Auth session cookie, set `SameSite=Lax` in this repository (`advanced.defaultCookieAttributes` in `src/core/server/auth.ts`). A cross-site POST does not carry it, so the residual gap above (a legacy browser with neither Fetch Metadata nor `Origin`) is closed by the cookie itself, and that defence is now in the code instead of an Access application's setting. The provenance check stays: it refuses the request before the session is read, and it covers the sign-in and sign-out forms. Machine clients (the E2E setup client) now hold a session cookie instead of a service token.
