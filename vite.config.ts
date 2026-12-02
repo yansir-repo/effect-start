@@ -10,13 +10,13 @@ import { defineConfig, type Plugin } from "vite-plus";
  * Server-only code must never be in the browser bundle. This is checked on the
  * client environment's actual module graph after bundling, so it holds no
  * matter how the module got there (static, dynamic or re-exported import).
- * `src/app/server/tasks-fn.ts` is the one server module the client may contain:
- * Start's compiler replaces its handler with an RPC stub.
+ * `src/app/server/preload.ts` is the one server module the client may contain:
+ * Start's compiler removes its server branch (`createIsomorphicFn`).
  */
 const SERVER_ONLY: ReadonlyArray<RegExp> = [
   /^cloudflare:/,
   /\/src\/(?:core|tasks)\/server\//,
-  /\/src\/app\/server\/(?!tasks-fn\.ts$)/,
+  /\/src\/app\/server\/(?!preload\.ts$)/,
   /\/node_modules\/.*\/(?:@effect\/sql-d1|@effect\/sql|jose)\//,
   /@tanstack\/react-start\/server/,
 ];

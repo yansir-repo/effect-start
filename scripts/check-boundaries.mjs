@@ -25,9 +25,12 @@ const relative = (file) => path.relative(root, file).split(path.sep).join("/");
 
 const rules = [
   {
-    name: "createServerFn only in the SSR preload stub",
+    // Data is read and written through the RPC contract only; the SSR preload
+    // calls it in-process (`src/app/server/preload.ts`). A server function is
+    // a second HTTP endpoint with its own validation and serialization.
+    name: "no createServerFn: the RPC is the only data endpoint",
     pattern: /\bcreateServerFn\s*\(/g,
-    allowed: new Set(["src/app/server/tasks-fn.ts"]),
+    allowed: new Set([]),
   },
   {
     // Every runner: runPromise, runPromiseExit, runSync, runSyncExit, runFork, …

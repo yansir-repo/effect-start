@@ -46,15 +46,15 @@ browser ── /api/rpc (Effect RPC, JSON) ──► Worker route ── Effect 
    └── SSR page ◄── Start loader ── server fn ──┘  (same service, in-process)
 ```
 
-- **SSR preload is a server function, not the RPC route.** A Worker fetching its own URL is a self-subrequest. The route loader is `preloadTasks` (`createIsomorphicFn`): on the server it calls the `getTasks` server function, which runs the same Effect service in-process; in the browser it does nothing, because after hydration every read and write goes through the Effect RPC contract. One read path per side.
+- **SSR preload is the RPC, called in-process.** A Worker fetching its own URL is a self-subrequest. The route loader is `preloadTasks` (`createIsomorphicFn`): on the server it calls the `ListTasks` RPC in-process (`runRpc`: the RPC server and a client of it in one process, no HTTP or serializer), so SSR runs the same handler, span and typed failure as the browser; in the browser it does nothing, because after hydration every read and write goes through the Effect RPC contract over HTTP. The RPC is the only data endpoint; there are no server functions.
 - **The cache is one query atom.** `pageAtom` (in `src/tasks/web/api.ts`) is the answer to `filterAtom` (the URL filter): an `Api.runtime.atom` that calls `ListTasks`. The route seeds it with the SSR page (`seededPage`: `Atom.initialValue` with `skipInitialRun`), so hydration makes **no** request; a new URL filter or a refresh runs it, through RPC. Rows and `total` are one `TaskPage`, so they cannot disagree.
 - **Optimistic writes** are `Atom.optimisticFn` over `pageAtom.pipe(Atom.optimistic)`. A reducer from `src/tasks/shared/optimistic.ts` moves rows and `total` together; on success the optimistic layer refreshes `pageAtom` and shows the server's page when it lands (no manual reload); on failure it rolls back. Row writes are an `Atom.family` keyed by id, and each call gets its own fn atom, so writes on different rows never interrupt each other. Reducers never predict `version`: a write carries the version of the newest server row the client has (the page's row or the row the last toggle/lock returned, whichever version is higher), and a row whose shown state differs from that server row is unconfirmed (clicks are ignored). A row is writable again as soon as its write returns; the page refetch does not block it. Create inserts a provisional `tmp:` row only if it belongs on the current page (index `total` in the `created_at, id` order) and clears the form immediately; a failure restores both the row and the typed values.
 - **Writes are safe to retry and conflict-aware.** `CreateTask` carries a client `commandId`; a retry returns the original row instead of inserting twice. Toggle/delete carry `expectedVersion`; SQL updates use `WHERE version = ?`, and a stale tab gets a typed `TaskConflict` rather than overwriting the other tab. Every successful write increments `version`.
 - **Errors are a closed tagged union.** `TaskNotFound`, `TaskLocked`, `TaskConflict` are `Schema.TaggedError` classes in the RPC error channel; the client branches on `_tag` (a conflict or not-found refetches the page). A CAS write that matches no row is explained by the row's current state, in the order of that write's predicates (exists → unlocked, for guarded writes → version): toggle/delete can fail `TaskLocked`; `SetTaskLocked` is guarded by version only, so its error union is `TaskNotFound | TaskConflict`. An HTTP 401 is handled in the transport: it reloads the document for Access and the call never settles.
 - **Forms** use the RPC input schema (`CreateTaskInput`) directly: RHF holds `Encoded` values (`due` is a string); `effectTsResolver` hands `handleSubmit` the decoded `Type` (`due` is a `Date`), which the RPC client encodes again for the wire.
-- **Auth is a request property, resolved once.** `src/core/server/access.ts` verifies the Access JWT against the team JWKS + app AUD; `src/start.ts` does it once per request and passes `context.user` to the RPC route, the server function and the CSV route. Local `cf dev` uses `dev@local`. Every SQL statement is scoped by `owner`, which the service reads from `CurrentUser` in its Effect context (not a parameter); `owner` has no column default. `requestLayer(user)` in `src/app/server/runtime.ts` is the one definition of a request's environment, and `runRequest` the one executable edge.
+- **Auth is a request property, resolved once.** `src/core/server/access.ts` verifies the Access JWT against the team JWKS + app AUD; `src/start.ts` does it once per request and passes `context.user` to the RPC route, the SSR preload and the CSV route. Local `cf dev` uses `dev@local`. Every SQL statement is scoped by `owner`, which the service reads from `CurrentUser` in its Effect context (not a parameter); `owner` has no column default. `requestLayer(user)` in `src/app/server/runtime.ts` is the one definition of a request's environment, and `runRequest` the one executable edge.
 - **Filters/pagination live in the URL.** `TaskFilter` is both the router search schema and the RPC payload; decoding trims `q` and `title`. One `whereFor` builds `WHERE owner … AND done … AND title LIKE … ESCAPE '\'` for the page and the fallback count; `matchesQuery` (`src/tasks/shared/query.ts`) is the same relation for the client (ASCII-only case fold, wildcards literal), and `src/tasks/server/tasks.test.ts` proves the two equal by property-testing the real `listTasks` on SQLite. Pages are `ORDER BY created_at, id`, a total order, so OFFSET pages partition it.
-- **No output validator in Start.** The RPC success schema is the output contract; server functions are only the SSR preload.
+- **No output validator in Start.** The RPC success schema is the output contract, for the browser and the SSR preload alike.
 
 ## Run it
 
@@ -155,8 +155,8 @@ vp run contract:update
 
 Do not hand-edit the generated files. Two companion gates:
 
-- `vp run build` fails if a server-only module (`src/server/*` other than the `tasks-fn.ts` stub, `cloudflare:*`, `@effect/sql*`, `jose`, `@tanstack/react-start/server`) is in the **client bundle's module graph** (`vite.config.ts`). It sees re-exports and dynamic imports, which a source grep cannot.
-- `vp run check:boundaries` is source policy: `createServerFn` only in `tasks-fn.ts`, and every `Effect.run*` runner only in the two executable edges.
+- `vp run build` fails if a server-only module (`src/{core,tasks,app}/server/*` other than `preload.ts`, whose server branch Start compiles out, `cloudflare:*`, `@effect/sql*`, `jose`, `@tanstack/react-start/server`) is in the **client bundle's module graph** (`vite.config.ts`). It sees re-exports and dynamic imports, which a source grep cannot.
+- `vp run check:boundaries` is source policy: no `createServerFn` (the RPC is the only data endpoint), and every `Effect.run*` runner only in the two executable edges.
 
 `title` is "non-blank after trim", enforced at decode with `isPattern(/\S/)`. Effect 4.0.5 does not export `isPattern` to JSON Schema, so the snapshot shows only `maxLength` for it.
 
@@ -179,7 +179,7 @@ src/tasks/server/tasks.ts        owner-scoped, filtered/paginated SqlSchema quer
 src/tasks/server/handlers.ts     handlers = the service functions, user-scoped
 src/app/server/runtime.ts      requestLayer (D1 + user) and runRequest, the one executable edge
 src/tasks/server/tasks.test.ts   SQL ≡ client filter, property-tested on node:sqlite with all migrations
-src/app/server/tasks-fn.ts     Start server function + preloadTasks (isomorphic loader)
+src/app/server/preload.ts      preloadTasks (isomorphic loader: the ListTasks RPC in-process)
 src/start.ts               request middleware: headers, log, Access gate -> context.user
 src/core/web/rpc-transport.ts   browser RPC transport: 15s timeout, 401 and contract reloads
 src/core/web/stale-build.ts     first <head> script: a missing document asset reloads once
@@ -246,7 +246,7 @@ This deployment is protected by the Access app **effect-start** on `nosunthx.clo
 - member policy: `member@example.com`, `member2@example.com` (email OTP);
 - `non_identity` policy for the **`effect-start-e2e`** service token (used by the deployed E2E);
 - `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are plain bindings in `cloudflare.config.ts`;
-- `src/start.ts` gates every request, `src/core/server/access.ts` verifies the JWT (`jose` + the team JWKS) and returns `User`; the RPC route and server functions pass that user into owner-scoped SQL.
+- `src/start.ts` gates every request, `src/core/server/access.ts` verifies the JWT (`jose` + the team JWKS) and returns `User`; the RPC route and the SSR preload pass that user into owner-scoped SQL.
 
 Local `cf dev` has no Access and uses `dev@local`. For a fresh account, create the Access app, member policy and service token in the dashboard/API (the `cf` CLI logs in but does not create Access apps), copy the app `aud` into `ACCESS_AUD`, and put the service token in the gitignored `.dev.vars`:
 
@@ -314,5 +314,5 @@ For this boilerplate, all access goes through one `D1Client` per request: no ses
 - **SQL failures are defects**: `src/tasks/server/tasks.ts` uses `Effect.orDie` for `SqlError`; a broken statement has no meaningful recovery. Domain failures are the typed `TaskNotFound` / `TaskLocked` / `TaskConflict` union. A locked task refuses both toggle and delete; a stale `expectedVersion` is a conflict, not a silent overwrite. The E2E rollbacks use that conflict: another client locks and unlocks the row (version +2), so the tab's next write is stale.
 - **Migration 0003**: `version` + `command_id` + the unique `(owner, command_id)` index. Existing rows default to `version = 1`; new creates always supply a command id.
 - **Migration 0004**: rebuilds `tasks` so `owner` has no default (0002 needed `DEFAULT 'dev@local'` for `ADD COLUMN NOT NULL`), drops the redundant `created_at` index and indexes `(owner, created_at, id)` for the page order.
-- **Effect style**: no `async`/`await`, `try`/`catch`, `Date.now` or `Promise.all` in `src/`; the scanner enforces it. Framework boundaries (the RPC route's native `Response`, the server function's `Effect.runPromise`) are declared with reasons in `.effect-skill.json`.
+- **Effect style**: no `async`/`await`, `try`/`catch`, `Date.now` or `Promise.all` in `src/`; the scanner enforces it. Framework boundaries (the RPC route's native `Response`, the executable edge's `Effect.runPromise`) are declared with reasons in `.effect-skill.json`.
 - **Effect gate pin**: `scripts/effect/scanner.json` pins the native scanner build `6efefc824702-clean`; `vp run check:effect` fails (does not skip) if the binary is missing or another build.

@@ -3,8 +3,8 @@
   "executableEdges": [
     {
       "path": "src/app/server/runtime.ts",
-      "owner": "Request runtime (Start middleware, server function, server routes)",
-      "reason": "Start's middleware, server function handlers and server routes are Promise APIs. runRequest is the one place an Effect program becomes a Promise; runForUser (requestLayer: D1 + the verified user) and authenticate (the Access check as an Exit) are built on it.",
+      "owner": "Request runtime (Start middleware, SSR loader, server routes)",
+      "reason": "Start's middleware, route loaders and server routes are Promise APIs. runRequest is the one place an Effect program becomes a Promise; runForUser (requestLayer: D1 + the verified user), runRpc (an in-process RPC call for the SSR preload) and authenticate (the Access check as an Exit) are built on it.",
       "execution": {
         "lifecycle": "exported-function",
         "runners": ["Effect.runPromise"],
@@ -24,7 +24,7 @@
     {
       "path": "src/start.ts",
       "owner": "Start request middleware",
-      "reason": "The Access gate returns a native 401 Response before the router or server function runs; this is the HTTP boundary, not application data handling.",
+      "reason": "The Access gate returns a native 401 Response before the router runs; this is the HTTP boundary, not application data handling.",
       "rules": ["EFF402"]
     },
     {

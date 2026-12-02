@@ -76,7 +76,7 @@ const csrf = createCsrfMiddleware({
 });
 
 const requireAccess = createMiddleware({ type: "request" }).server(({ next, request }) => {
-  // The one place a request becomes a `User`: routes and server functions read
+  // The one place a request becomes a `User`: routes and the SSR preload read
   // `context.user` instead of verifying the JWT again.
   return authenticate(request).then((exit) =>
     Exit.isSuccess(exit)

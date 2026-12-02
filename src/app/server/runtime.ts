@@ -1,11 +1,13 @@
 import { Effect, type Exit, type Layer } from "effect";
 import type { SqlClient } from "effect/sql";
 import { env } from "cloudflare:workers";
-import type { TaskFilter, TaskPage } from "../../tasks/shared/tasks.ts";
-import { requireUser, type AccessDenied } from "../../core/server/access.ts";
+import type { RpcClient } from "effect/rpc";
+import type { TasksRpcs } from "../../tasks/shared/rpc.ts";
+import { AccessDenied, requireUser } from "../../core/server/access.ts";
 import { requestEnvironment } from "../../core/server/environment.ts";
 import { SPAN_ATTRIBUTE_KEYS } from "../telemetry.ts";
-import { listAllTasks, listTasks } from "../../tasks/server/tasks.ts";
+import { listAllTasks } from "../../tasks/server/tasks.ts";
+import { rpcCall } from "./rpc-server.ts";
 import type { CurrentUser, User } from "../../core/server/user.ts";
 
 /**
@@ -35,9 +37,22 @@ export const runForUser = <A, E>(
 export const authenticate = (request: Request): Promise<Exit.Exit<User, AccessDenied>> =>
   runRequest(Effect.exit(requireUser(request)));
 
-/** The SSR preload (imported by the server function's handler only). */
-export const runGetTasks = (user: User, filter: TaskFilter): Promise<TaskPage> =>
-  runForUser(user, listTasks(filter));
+/**
+ * An RPC call made by the server for this request's user (the SSR preload,
+ * imported only by its server branch): the RPC's own handler, span and typed
+ * failure. `user` is `context.user` from the request middleware; a request
+ * without one is refused as `AccessDenied`, as the middleware would.
+ */
+export const runRpc = <A, E>(
+  user: User | undefined,
+  call: (client: RpcClient.FromGroup<typeof TasksRpcs>) => Effect.Effect<A, E>,
+): Promise<A> =>
+  runRequest(
+    Effect.fromNullishOr(user).pipe(
+      Effect.mapError(() => new AccessDenied({ message: "no verified user for this request" })),
+      Effect.flatMap((verified) => Effect.provide(rpcCall(call), requestLayer(verified))),
+    ),
+  );
 
 /** The CSV route's rows. */
 export const runExport = (user: User) => runForUser(user, listAllTasks);
