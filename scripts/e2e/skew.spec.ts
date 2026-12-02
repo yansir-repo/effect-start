@@ -35,7 +35,7 @@ test("another build's RPC contract: the tab reloads once, then reports instead o
 
   // The server still speaks the other contract: no second reload, a failure instead.
   await page.getByTestId("refresh").click();
-  await expect(page.getByTestId("load-error")).toBeVisible();
+  await expect(page.getByTestId("route-error")).toContainText(/out of date/i);
   expect(reloads(), "the same server contract never reloads twice").toBe(1);
 });
 

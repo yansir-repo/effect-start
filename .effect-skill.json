@@ -38,6 +38,12 @@
       "owner": "Browser telemetry sink",
       "reason": "The telemetry route turns the beacon verdict of src/core/server/beacon.ts (204 logged, 400 not a TelemetryEvent, 411/413 size) into a native empty Response; it is the HTTP boundary for Web Vitals and client errors.",
       "rules": ["EFF402"]
+    },
+    {
+      "path": "src/core/web/platform.ts",
+      "owner": "Browser platform primitives",
+      "reason": "The browser runs no Effect (docs/adr/0011-effect-stays-on-the-server.md), so it has no Clock, Effect.sleep or typed failure channel. Its debounce timer (setTimeout), its wall clock (the date input's default) and the router's thrown error (validateSearch and the loader signal failure by throwing) are this file's three functions and are used nowhere else in src/.",
+      "rules": ["EFF022", "EFF024", "EFF025", "EFF026", "EFF032"]
     }
   ],
   "hostTooling": [

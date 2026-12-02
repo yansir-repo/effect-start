@@ -1,4 +1,7 @@
 import { Schema } from "effect";
+import { BEACON_LIMIT_BYTES, ERROR_NAME } from "./telemetry-rules.ts";
+
+export { BEACON_LIMIT_BYTES };
 
 /**
  * What this application may tell its logs, in one place. Three emitters share
@@ -13,17 +16,11 @@ import { Schema } from "effect";
  * enum, a number or a script path.
  */
 
-/** A beacon body's upper bound, checked by the sender and (before reading) by the route. */
-export const BEACON_LIMIT_BYTES = 4_096;
-
 /** A route path, no query or fragment (the client sends `location.pathname`). */
 const Pathname = Schema.String.check(Schema.isMaxLength(300), Schema.isPattern(/^\/[^?#]*$/));
 
-/**
- * An error class name (`TypeError`, `ChunkLoadError`). It is code, not data;
- * the pattern keeps it that way for a custom class or a non-Error rejection.
- */
-export const ErrorName = Schema.String.check(Schema.isPattern(/^[A-Za-z_$][\w$]{0,63}$/));
+/** An error class name (`ERROR_NAME`): code, not data. */
+export const ErrorName = Schema.String.check(Schema.isPattern(ERROR_NAME));
 
 const Line = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
 

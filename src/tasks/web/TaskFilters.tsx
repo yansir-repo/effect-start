@@ -1,20 +1,13 @@
-import { useAtomSet } from "@effect/atom-react";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { Effect, Option, Schema } from "effect";
-import { Atom } from "effect/reactivity";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ChevronLeftIcon, ChevronRightIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { css, cx } from "styled-system/css";
 import { toggle } from "styled-system/recipes";
-import {
-  resolveQuery,
-  SearchText,
-  type TaskFilter,
-  type TaskPage,
-  type TaskStatus,
-} from "../shared/tasks.ts";
+import { parseFilter, resolveQuery, searchText, type TaskStatus } from "../shared/rules.ts";
+import type { TaskFilter, TaskPage } from "../shared/tasks.ts";
+import { latestOnly } from "../../core/web/platform.ts";
 
 type To = "/" | "/table";
 
@@ -25,16 +18,6 @@ const STATUSES: ReadonlyArray<readonly [TaskStatus | undefined, string]> = [
   ["open", "Open"],
   ["done", "Done"],
 ];
-
-/**
- * The search commit, debounced as an event: a call replaces the pending one
- * (`Atom.fn` interrupts its previous run) and `Atom.Reset` cancels it.
- */
-const searchCommit = Atom.fn((commit: Effect.Effect<void>) =>
-  Effect.andThen(Effect.sleep("300 millis"), commit),
-);
-
-const decodeSearch = Schema.decodeOption(SearchText);
 
 /**
  * URL is the filter state. Typing schedules a debounced navigation; a URL
@@ -54,33 +37,38 @@ export function TaskToolbar({
   readonly refreshing: boolean;
   readonly onRefresh: () => void;
 }) {
-  const current = resolveQuery(filter).q;
+  // The address bar's q, not the rendered page's: a new URL's page arrives
+  // after its loader, and text typed in between must not be reset by it.
+  const current = useRouterState({
+    select: (state) => resolveQuery(parseFilter(state.location.search) ?? filter).q,
+  });
   const [text, setText] = useState(current);
-  const schedule = useAtomSet(searchCommit);
+  // One per toolbar: a call replaces the pending commit, `undefined` cancels it.
+  const [schedule] = useState(() => latestOnly(300));
   const navigate = useNavigate();
 
   useEffect(() => {
     // The text keeps what the user typed (e.g. a trailing space) while it
-    // decodes to the URL's q; otherwise the URL wins.
-    schedule(Atom.Reset);
-    setText((shown) => (Option.contains(decodeSearch(shown), current) ? shown : current));
+    // normalizes to the URL's q; otherwise the URL wins.
+    schedule(undefined);
+    setText((shown) => (searchText(shown) === current ? shown : current));
   }, [current, schedule]);
+
+  useEffect(() => () => schedule(undefined), [schedule]);
 
   const edit = (value: string) => {
     setText(value);
-    const next = Option.filter(decodeSearch(value), (q) => q !== current);
+    const q = searchText(value);
     schedule(
-      Option.match(next, {
-        onNone: () => Atom.Reset,
-        onSome: (q) =>
-          Effect.sync(() => {
+      q === undefined || q === current
+        ? undefined
+        : () => {
             // Only q and page change; status/pageSize are read when it fires.
             void navigate({
               to,
               search: (prev) => ({ ...prev, q: q === "" ? undefined : q, page: 1 }),
             });
-          }),
-      }),
+          },
     );
   };
 

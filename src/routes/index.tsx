@@ -1,23 +1,22 @@
 import { createFileRoute, lazyRouteComponent } from "@tanstack/react-router";
-import { Schema } from "effect";
-import { preloadTasks } from "../app/server/preload.ts";
-import { TaskFilter } from "../tasks/shared/tasks.ts";
+import { loadTasks } from "../app/server/preload.ts";
+import { validSearch } from "../tasks/web/search.ts";
 import { RoutePending } from "../core/web/RouteStates.tsx";
-import { TaskRoute } from "../tasks/web/TaskRoute.tsx";
+import { TaskBoard } from "../tasks/web/TaskBoard.tsx";
 import { TaskList } from "../tasks/web/TaskList.tsx";
 
 const RouteError = lazyRouteComponent(() => import("../core/web/RouteStates.tsx"), "RouteError");
 
 /**
- * The list view. The loader validates the URL with the same Effect Schema the
- * RPC uses; on the server it preloads one page, which seeds the cache.
+ * The list view. The URL is the filter (`validSearch`, the `TaskFilter`
+ * decode in plain code); the loader reads its page through the RPC.
  */
 export const Route = createFileRoute("/")({
-  validateSearch: Schema.toStandardSchemaV1(TaskFilter),
+  validateSearch: validSearch,
   loaderDeps: ({ search }) => search,
-  loader: ({ deps }) => preloadTasks(deps),
+  loader: ({ deps }) => loadTasks(deps),
   component: () => (
-    <TaskRoute seed={Route.useLoaderData()} filter={Route.useSearch()} to="/" view={TaskList} />
+    <TaskBoard page={Route.useLoaderData()} filter={Route.useSearch()} to="/" view={TaskList} />
   ),
   pendingComponent: RoutePending,
   errorComponent: RouteError,

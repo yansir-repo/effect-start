@@ -25,32 +25,26 @@ const row = css({
   transitionDuration: "normal",
   _hover: { bg: "muted/40" },
   "& + &": { borderTopWidth: "thin" },
-  _provisional: {
-    animation: "pulse",
-    bgGradient: "to-r",
-    gradientFrom: "transparent",
-    gradientVia: "accent",
-    gradientTo: "transparent",
-  },
+  _busy: { opacity: "dim" },
 });
 
 function TaskRow({
   task,
-  confirmed,
+  busy,
   track,
   onDeleted,
 }: {
   readonly task: Task;
-  readonly confirmed: Task | undefined;
+  readonly busy: ReadonlySet<string>;
   readonly track: Track;
   readonly onDeleted: () => void;
 }) {
-  const actions = useTaskActions(task, confirmed, track);
+  const actions = useTaskActions(task, busy, track);
   return (
     <li
       className={row}
       data-row
-      data-provisional={actions.provisional || undefined}
+      aria-busy={actions.pending || undefined}
       data-done={task.done || undefined}
       data-locked={task.locked || undefined}
       data-testid={`task-${task.id}`}
@@ -72,7 +66,7 @@ function TaskRow({
           <PriorityLabel priority={task.priority} />
           <span>Due {formatDue(task.due)}</span>
           {task.locked && <Badge variant="secondary">Locked</Badge>}
-          {actions.provisional && <Badge variant="outline">Saving…</Badge>}
+          {actions.pending && <Badge variant="outline">Saving…</Badge>}
         </span>
       </div>
       <TaskRowActions task={task} actions={actions} reveal onDeleted={onDeleted} />
@@ -84,7 +78,7 @@ function TaskRow({
  * The list view (`/`). After a delete, focus returns to the list so the
  * keyboard user is not left on a removed row.
  */
-export function TaskList({ page, confirmed, track }: TaskViewProps) {
+export function TaskList({ page, busy, track }: TaskViewProps) {
   const listRef = useRef<HTMLUListElement>(null);
   return (
     <ul
@@ -98,7 +92,7 @@ export function TaskList({ page, confirmed, track }: TaskViewProps) {
         <TaskRow
           key={task.id}
           task={task}
-          confirmed={confirmed.get(task.id)}
+          busy={busy}
           track={track}
           onDeleted={() => listRef.current?.focus()}
         />

@@ -1,11 +1,6 @@
-import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { effectTsResolver } from "@hookform/resolvers/effect-ts";
-import { useNavigate } from "@tanstack/react-router";
-import { DateTime, Exit, Option } from "effect";
-import { AsyncResult } from "effect/reactivity";
-import { CircleAlertIcon, InfoIcon, Loader2Icon, PlusIcon, XIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useForm } from "react-hook-form";
+import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { CircleAlertIcon, InfoIcon, PlusIcon, XIcon } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
@@ -14,23 +9,23 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { css } from "styled-system/css";
 import { matchesQuery } from "../shared/query.ts";
 import {
-  CreateTaskInput,
+  PRIORITIES,
   resolveQuery,
-  sameQuery,
+  TEXT_MAX_LENGTH,
+  TITLE_CONSTRAINTS,
+  TITLE_REQUIRED,
   type Priority,
-  type TaskFilter,
-} from "../shared/tasks.ts";
-import { createTask, optimisticPage, pageAtom } from "./api.ts";
-import { failureMessage } from "../../core/web/errors.ts";
+} from "../shared/rules.ts";
+import type { TaskFilter, TaskPage } from "../shared/tasks.ts";
+import { resultMessage } from "../../core/web/rpc-client.ts";
+import { utcDateFromNow } from "../../core/web/platform.ts";
+import { useHydrated } from "../../core/web/hydrated.ts";
+import { tasksRpc } from "./api.ts";
 import { isStale } from "./stale.ts";
 import { priorityLabel } from "./format.ts";
-import { useHydrated } from "../../core/web/hydrated.ts";
 import type { Track, TaskView } from "./TaskActions.tsx";
 import { TaskPager, TaskToolbar } from "./TaskFilters.tsx";
 import { notifyTasksChanged, subscribeTasksChanged } from "./tasks-channel.ts";
-
-type FormValues = typeof CreateTaskInput.Encoded;
-type SubmitValues = typeof CreateTaskInput.Type;
 
 const board = css({
   mx: "auto",
@@ -63,33 +58,37 @@ const createForm = css({
   smDown: { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" },
 });
 
+/**
+ * The board over the route's page. The page is the server's answer to the
+ * URL (the route loader, through the RPC): nothing on screen is a guess.
+ * After a write the route reloads (`router.invalidate()`), and the written
+ * row stays busy until the reloaded page is on screen, so its next write
+ * carries the version that page holds.
+ */
 export function TaskBoard({
+  page,
   filter,
   to,
   view: View,
 }: {
+  readonly page: TaskPage;
   readonly filter: TaskFilter;
   readonly to: "/" | "/table";
   readonly view: TaskView;
 }) {
-  const shown = useAtomValue(optimisticPage);
-  const source = useAtomValue(pageAtom);
-  const refresh = useAtomRefresh(pageAtom);
+  const router = useRouter();
   const navigate = useNavigate();
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [refreshing, setRefreshing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const loaded = Option.getOrUndefined(AsyncResult.value(shown));
-  const page = loaded?.page;
-  // The server's rows, to write from (see `useTaskActions`).
-  const served = Option.getOrUndefined(AsyncResult.value(source))?.page.tasks;
-  const confirmed = useMemo(
-    () => new Map((served ?? []).map((task) => [task.id, task] as const)),
-    [served],
-  );
-  const loadError = AsyncResult.isFailure(shown)
-    ? failureMessage(shown.cause, "Could not load tasks.")
-    : undefined;
+  // Dim only while the rows on screen answer another URL than the current
+  // one (a new filter or page is loading); reloading the same page after a
+  // write is not news.
+  const switching = useRouterState({
+    select: (state) => state.location.href !== state.resolvedLocation?.href,
+  });
 
   const setError = (subject: string, message: string | undefined) =>
     setErrors((current) => {
@@ -99,36 +98,47 @@ export function TaskBoard({
       return next;
     });
 
-  const track: Track = (subject, write) => {
-    setError(subject, undefined);
-    return write().then((exit) => {
-      if (Exit.isSuccess(exit)) {
-        notifyTasksChanged();
-      } else {
-        setError(subject, failureMessage(exit.cause));
-        if (isStale(exit.cause)) refresh();
-      }
-      return exit;
+  const mark = (subject: string, on: boolean) =>
+    setBusy((current) => {
+      const next = new Set(current);
+      if (on) next.add(subject);
+      else next.delete(subject);
+      return next;
     });
+
+  // `sync`: settle when the reloaded page is on screen. Without it a route
+  // that has data reloads in the background and this resolves before it.
+  const reload = () => router.invalidate({ sync: true });
+
+  const refresh = () => {
+    setRefreshing(true);
+    void reload().finally(() => setRefreshing(false));
   };
 
-  useEffect(() => subscribeTasksChanged(refresh), [refresh]);
+  const track: Track = (subject, write) => {
+    setError(subject, undefined);
+    mark(subject, true);
+    return write()
+      .then((result) => {
+        if (result._tag === "Success") notifyTasksChanged();
+        else setError(subject, resultMessage(result));
+        const changed =
+          result._tag === "Success" || (result._tag === "Failure" && isStale(result.error));
+        return (changed ? reload() : Promise.resolve()).then(() => result);
+      })
+      .finally(() => mark(subject, false));
+  };
 
-  // Clamp against the server's page, never the optimistic one: deleting the
-  // last row of the last page leaves `?page=N` past the end.
+  useEffect(() => subscribeTasksChanged(() => void router.invalidate()), [router]);
+
+  // A delete can leave `?page=N` past the last page: go to the last one.
   useEffect(() => {
-    if (!AsyncResult.isSuccess(source) || source.waiting) return;
-    const served = source.value.page;
-    const last = Math.max(1, Math.ceil(served.total / served.pageSize));
-    if (served.page > last) {
+    const last = Math.max(1, Math.ceil(page.total / page.pageSize));
+    if (page.page > last) {
       void navigate({ to, search: { ...filter, page: last }, replace: true });
     }
-  }, [source, filter, navigate, to]);
+  }, [page, filter, navigate, to]);
 
-  // Dim only when the rows on screen answer a different URL than the current
-  // one (a new filter/page is loading). Refetching the same page after a write
-  // is not news: the write is already on screen.
-  const switching = loaded !== undefined && !sameQuery(loaded.filter, filter);
   const query = resolveQuery(filter);
   const filtered = query.q !== "" || query.status !== undefined;
 
@@ -158,11 +168,11 @@ export function TaskBoard({
             data-testid="task-count"
             aria-live="polite"
           >
-            {page?.total ?? 0}
+            {page.total}
           </span>
         </h1>
         <p className={css({ mt: "1", fontSize: "sm", color: "muted.foreground" })}>
-          Rendered on the server from D1, cached in an Effect Atom, written through Effect RPC.
+          Rendered on the server from D1, read and written through Effect RPC.
         </p>
       </header>
 
@@ -195,41 +205,22 @@ export function TaskBoard({
         aria-busy={switching}
         data-switching={switching || undefined}
       >
-        <TaskToolbar filter={filter} to={to} refreshing={source.waiting} onRefresh={refresh} />
+        <TaskToolbar filter={filter} to={to} refreshing={refreshing} onRefresh={refresh} />
 
-        {loadError !== undefined && (
-          <State testId="load-error" role="alert">
-            <p>{loadError}</p>
-            <Button variant="outline" onClick={refresh}>
-              Try again
-            </Button>
-          </State>
-        )}
-        {page === undefined && loadError === undefined && (
-          <State testId="loading" aria-live="polite">
-            <Loader2Icon
-              className={css({ width: "4", height: "4", animation: "spin" })}
-              aria-hidden="true"
-            />{" "}
-            Loading tasks…
-          </State>
-        )}
-        {page !== undefined && page.tasks.length === 0 && (
+        {page.tasks.length === 0 ? (
           <State testId="empty" role="status">
             <p className={css({ fontWeight: "semibold", color: "foreground" })}>
               {filtered ? "Nothing matches" : "No tasks yet"}
             </p>
             <p>{filtered ? "Try another search or status." : "Add your first one above."}</p>
           </State>
-        )}
-
-        {page !== undefined && page.tasks.length > 0 && (
+        ) : (
           <div className={dimmed}>
-            <View page={page} confirmed={confirmed} track={track} />
+            <View page={page} busy={busy} track={track} />
           </div>
         )}
 
-        {page !== undefined && <TaskPager page={page} filter={filter} to={to} />}
+        <TaskPager page={page} filter={filter} to={to} />
       </section>
     </main>
   );
@@ -293,10 +284,34 @@ function State({
   );
 }
 
-/** A week out, as the `<input type="date">` value. */
-const defaultDue = (): string =>
-  DateTime.formatIsoDate(DateTime.add(DateTime.nowUnsafe(), { days: 7 }));
+type FieldName = "title" | "due" | "priority";
 
+/** What an invalid field says, from the browser's verdict on its constraints. */
+const fieldMessage = (name: FieldName, validity: ValidityState): string =>
+  name === "title"
+    ? validity.tooLong
+      ? `At most ${TEXT_MAX_LENGTH} characters`
+      : TITLE_REQUIRED
+    : name === "due"
+      ? "Enter a due date"
+      : "Choose a priority";
+
+const FIELDS: ReadonlyArray<FieldName> = ["title", "due", "priority"];
+
+const fieldsOf = (form: HTMLFormElement) =>
+  FIELDS.flatMap((name) => {
+    const field = form.elements.namedItem(name);
+    return field instanceof HTMLInputElement || field instanceof HTMLSelectElement ? [field] : [];
+  });
+
+/**
+ * The create form. Its fields carry the `CreateTaskInput` schema as HTML
+ * constraints (`TITLE_CONSTRAINTS`, `type="date"`, the priority options), so
+ * the browser validates as the user types; a field shows its message once it
+ * was left or submitted, and updates on every keystroke after. The server
+ * decodes the same input with the schema itself; `rules.test.ts` proves the
+ * two accept the same titles.
+ */
 function CreateTaskForm({
   filter,
   track,
@@ -306,51 +321,66 @@ function CreateTaskForm({
   readonly track: Track;
   readonly onNotice: (message: string | null) => void;
 }) {
-  const create = useAtomSet(createTask, { mode: "promiseExit" });
   const hydrated = useHydrated();
-  const [defaults] = useState<FormValues>(() => ({
-    title: "",
-    due: defaultDue(),
-    priority: "medium",
-  }));
+  const [due] = useState(() => utcDateFromNow(7));
+  const [shown, setShown] = useState<Partial<Record<FieldName, string>>>({});
+  const [submitting, setSubmitting] = useState(false);
+  // A ref is synchronous; state alone can lose a fast double click.
   const inFlight = useRef(false);
-  const form = useForm<FormValues, unknown, SubmitValues>({
-    resolver: effectTsResolver(CreateTaskInput),
-    defaultValues: defaults,
-    mode: "onSubmit",
-  });
 
-  const onSubmit = form.handleSubmit((input) => {
-    // A ref is synchronous; `isSubmitting` alone can lose a fast double click.
-    if (inFlight.current) return;
+  const judge = (field: HTMLInputElement | HTMLSelectElement) =>
+    setShown((current) => ({
+      ...current,
+      [field.name]: field.validity.valid
+        ? undefined
+        : fieldMessage(field.name as FieldName, field.validity),
+    }));
+
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    fieldsOf(form).forEach(judge);
+    if (inFlight.current || !form.checkValidity()) return;
     inFlight.current = true;
-    const typed = form.getValues();
+    setSubmitting(true);
     onNotice(null);
-    // Clear the form with the optimistic row, not after the reload.
-    form.reset({ ...defaults, due: typed.due, priority: typed.priority });
-    return track("create", () => create({ input, commandId: crypto.randomUUID(), filter }))
-      .then((exit) => {
-        if (Exit.isFailure(exit)) {
-          // The provisional row rolled back; give the typed values back.
-          form.reset(typed);
-        } else if (!matchesQuery(exit.value, resolveQuery(filter))) {
+    const value = (name: FieldName) =>
+      fieldsOf(form).find((field) => field.name === name)?.value ?? "";
+    const input = {
+      title: value("title"),
+      due: value("due"),
+      priority: value("priority") as Priority,
+    };
+    void track("create", () => tasksRpc("CreateTask", { input, commandId: crypto.randomUUID() }))
+      .then((result) => {
+        if (result._tag !== "Success") return;
+        const title = form.elements.namedItem("title");
+        if (title instanceof HTMLInputElement) title.value = "";
+        if (!matchesQuery(result.value, resolveQuery(filter))) {
           onNotice("Task created — it is hidden by the current filter.");
         }
       })
       .finally(() => {
         inFlight.current = false;
+        setSubmitting(false);
       });
-  });
+  };
 
-  const errors = form.formState.errors;
-  const invalid = (name: keyof FormValues) => ({
-    "aria-invalid": errors[name] ? true : undefined,
-    "aria-describedby": errors[name] ? `${name}-error` : undefined,
+  const live = {
+    onBlur: (event: { readonly currentTarget: HTMLInputElement | HTMLSelectElement }) =>
+      judge(event.currentTarget),
+    onInput: (event: { readonly currentTarget: HTMLInputElement | HTMLSelectElement }) => {
+      if (event.currentTarget.name in shown) judge(event.currentTarget);
+    },
+  };
+  const invalid = (name: FieldName) => ({
+    "aria-invalid": shown[name] !== undefined ? true : undefined,
+    "aria-describedby": shown[name] !== undefined ? `${name}-error` : undefined,
   });
-  const fieldError = (name: keyof FormValues) =>
-    errors[name]?.message !== undefined ? (
+  const fieldError = (name: FieldName) =>
+    shown[name] !== undefined ? (
       <FieldError id={`${name}-error`} data-testid={`${name}-error`} role="alert">
-        {errors[name].message}
+        {shown[name]}
       </FieldError>
     ) : null;
 
@@ -359,14 +389,17 @@ function CreateTaskForm({
       className={createForm}
       data-testid="create-form"
       aria-label="New task"
-      aria-busy={form.formState.isSubmitting}
-      onSubmit={(event) => void onSubmit(event)}
+      aria-busy={submitting}
+      noValidate
+      onSubmit={onSubmit}
     >
       <Field className={css({ smDown: { gridColumn: "span 2" } })}>
         <FieldLabel htmlFor="title">Title</FieldLabel>
         <Input
           id="title"
-          {...form.register("title")}
+          name="title"
+          {...TITLE_CONSTRAINTS}
+          {...live}
           {...invalid("title")}
           size="lg"
           data-testid="title"
@@ -379,8 +412,11 @@ function CreateTaskForm({
         <FieldLabel htmlFor="due">Due</FieldLabel>
         <Input
           id="due"
+          name="due"
           type="date"
-          {...form.register("due")}
+          required
+          defaultValue={due}
+          {...live}
           {...invalid("due")}
           size="lg"
           data-testid="due"
@@ -391,12 +427,15 @@ function CreateTaskForm({
         <FieldLabel htmlFor="priority">Priority</FieldLabel>
         <NativeSelect
           id="priority"
-          {...form.register("priority")}
+          name="priority"
+          required
+          defaultValue="medium"
+          {...live}
           {...invalid("priority")}
           size="lg"
           data-testid="priority"
         >
-          {(Object.keys(priorityLabel) as ReadonlyArray<Priority>).map((key) => (
+          {PRIORITIES.map((key) => (
             <NativeSelectOption key={key} value={key}>
               {priorityLabel[key]}
             </NativeSelectOption>
@@ -409,10 +448,10 @@ function CreateTaskForm({
         size="lg"
         className={css({ mt: "5", smDown: { gridColumn: "span 2", mt: "0" } })}
         data-testid="create-submit"
-        disabled={!hydrated || form.formState.isSubmitting}
+        disabled={!hydrated || submitting}
       >
         <PlusIcon />
-        {form.formState.isSubmitting ? "Adding…" : "Add task"}
+        {submitting ? "Adding…" : "Add task"}
       </Button>
     </form>
   );

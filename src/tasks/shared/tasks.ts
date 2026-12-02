@@ -1,13 +1,22 @@
-import { Schema, SchemaTransformation, Struct } from "effect";
+import { Schema, SchemaTransformation } from "effect";
+import {
+  MAX_PAGE_SIZE,
+  NON_BLANK,
+  PRIORITIES,
+  TASK_STATUSES,
+  TEXT_MAX_LENGTH,
+  TITLE_REQUIRED,
+} from "./rules.ts";
 
 /** The three priorities, a closed set shared by the form, the RPC and D1. */
-export const Priority = Schema.Literals(["low", "medium", "high"]);
+export const Priority = Schema.Literals(PRIORITIES);
 export type Priority = typeof Priority.Type;
 
 /**
  * A task as it crosses the wire. Dates are ISO strings here on purpose: the
  * form's `due` is the transformed field (`DateFromString`), and every other
- * value stays JSON-safe so SSR/seroval and the Atom cache need no special codec.
+ * value stays JSON-safe: the browser reads the wire shape as it is, with no
+decoding (docs/adr/0011-effect-stays-on-the-server.md).
  *
  * `version` is the CAS token: every successful write increments it.
  */
@@ -36,8 +45,8 @@ const TrimmedText = (encoded: Schema.String) =>
 
 export const Title = TrimmedText(
   Schema.String.check(
-    Schema.isMaxLength(120),
-    Schema.isPattern(/\S/, { message: "Enter a title" }),
+    Schema.isMaxLength(TEXT_MAX_LENGTH),
+    Schema.isPattern(NON_BLANK, { message: TITLE_REQUIRED }),
   ),
 );
 
@@ -79,7 +88,7 @@ export const DeleteTaskInput = Schema.Struct({
 });
 export type DeleteTaskInput = typeof DeleteTaskInput.Type;
 
-export const TaskStatus = Schema.Literals(["open", "done"]);
+export const TaskStatus = Schema.Literals(TASK_STATUSES);
 export type TaskStatus = typeof TaskStatus.Type;
 
 /** Lock or unlock: a CAS write like the others, with the target state explicit. */
@@ -91,7 +100,7 @@ export const SetTaskLockedInput = Schema.Struct({
 export type SetTaskLockedInput = typeof SetTaskLockedInput.Type;
 
 /** The search text as the filter carries it: decoding trims it. */
-export const SearchText = TrimmedText(Schema.String.check(Schema.isMaxLength(120)));
+export const SearchText = TrimmedText(Schema.String.check(Schema.isMaxLength(TEXT_MAX_LENGTH)));
 
 /** URL/filter state; every field is optional so `validateSearch` can hand it through. */
 export const TaskFilter = Schema.Struct({
@@ -99,7 +108,7 @@ export const TaskFilter = Schema.Struct({
   q: Schema.optional(SearchText),
   page: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1))),
   pageSize: Schema.optional(
-    Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 })),
+    Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: MAX_PAGE_SIZE })),
   ),
 });
 export type TaskFilter = typeof TaskFilter.Type;
@@ -112,11 +121,9 @@ export const TaskPage = Schema.Struct({
 });
 export type TaskPage = typeof TaskPage.Type;
 
-export const DEFAULT_PAGE_SIZE = 20;
-
 /**
- * A decoded filter with its defaults applied. The schema already enforced the
- * bounds and trimmed `q`; `resolveQuery` only fills the absent fields, once.
+ * A decoded filter with its defaults applied (`resolveQuery` in `rules.ts`).
+ * The schema already enforced the bounds and trimmed `q`.
  */
 export const TaskQuery = Schema.Struct({
   status: Schema.UndefinedOr(TaskStatus),
@@ -125,26 +132,6 @@ export const TaskQuery = Schema.Struct({
   pageSize: Schema.Number,
 });
 export type TaskQuery = typeof TaskQuery.Type;
-
-export const resolveQuery = (filter: TaskFilter): TaskQuery => ({
-  status: filter.status,
-  q: filter.q ?? "",
-  page: filter.page ?? 1,
-  pageSize: filter.pageSize ?? DEFAULT_PAGE_SIZE,
-});
-
-const queryEquivalence = Schema.toEquivalence(TaskQuery);
-
-/** Two filters ask for the same page iff their resolved queries are equal (every field). */
-export const sameQuery = (a: TaskFilter, b: TaskFilter): boolean =>
-  queryEquivalence(resolveQuery(a), resolveQuery(b));
-
-/**
- * Equality of what a row shows: every field but `version`. Optimistic reducers
- * never touch `version` (the server authors it), so a shown row and a server
- * row agree on state exactly when they agree on these fields.
- */
-export const sameShown = Schema.toEquivalence(Task.mapFields(Struct.omit(["version"])));
 
 /**
  * Domain failures are a closed tagged union. The client branches on `_tag`;

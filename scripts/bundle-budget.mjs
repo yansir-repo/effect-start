@@ -23,10 +23,11 @@ import { assetFile, builtConfig, startRoutes } from "./built-worker.mjs";
 
 /** KB (gzip) of first-load JS, per page route. */
 const BUDGET_KB = {
-  // Raised from 250 / 260 with Effect 4.1 (+8 KB on every page: RPC client,
-  // HTTP and Atom grew); /table's react-table v9 core-only build saved ~5 KB.
-  "/": 258,
-  "/table": 265,
+  // Lowered from 258 / 265 when Effect left the browser (ADR 0011): every
+  // page dropped ~86 KB (the Effect runtime, Schema, Atom, RPC client, React
+  // Hook Form). A budget near 260 again means Effect, or its weight, came back.
+  "/": 170,
+  "/table": 177,
 };
 
 builtConfig("bundle-budget");

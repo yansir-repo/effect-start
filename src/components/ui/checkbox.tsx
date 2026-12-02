@@ -1,6 +1,6 @@
 import { Checkbox as ArkCheckbox } from "@ark-ui/react/checkbox";
 import { CheckIcon } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import { createSlotRecipeContext } from "styled-system/jsx";
 import { checkbox } from "styled-system/recipes";
 
@@ -21,6 +21,17 @@ function Checkbox({
   label,
   ...props
 }: Omit<ComponentProps<typeof Root>, "children"> & { readonly label: ReactNode }) {
+  // Controlled, the native input must say what `checked` says. A click
+  // toggles the native input before zag asks `onCheckedChange`; when the
+  // owner does not change `checked` (it waits for the server), zag leaves
+  // the input toggled, so assistive technology and the form would read a
+  // state the page does not show. Every render puts it back. Remove when
+  // Ark/zag syncs the hidden input to a controlled `checked` that did not move.
+  const input = useRef<HTMLInputElement>(null);
+  const { checked } = props;
+  useEffect(() => {
+    if (input.current !== null && typeof checked === "boolean") input.current.checked = checked;
+  });
   return (
     <Root {...props}>
       <Control>
@@ -29,7 +40,7 @@ function Checkbox({
         </Indicator>
       </Control>
       <Label>{label}</Label>
-      <ArkCheckbox.HiddenInput />
+      <ArkCheckbox.HiddenInput ref={input} />
     </Root>
   );
 }

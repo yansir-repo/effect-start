@@ -12,8 +12,8 @@ type Held = { readonly tag: string; readonly release: () => void };
 /**
  * The RPC gate. While closed, every RPC response is held until the test
  * releases it, so "the request is in flight" is a state the test controls:
- * optimistic UI is asserted while a write is held, rollback/confirmation after
- * it is released, and the refetch it triggers is held and released the same
+ * the busy row is asserted while a write is held, the outcome after it is
+ * released, and the page reload it triggers is held and released the same
  * way. Nothing depends on how fast the machine or the server is.
  */
 export type Gate = {

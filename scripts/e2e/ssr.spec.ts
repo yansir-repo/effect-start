@@ -24,7 +24,7 @@ test.describe("without JavaScript", () => {
   });
 });
 
-test("hydration seeds the cache: mounting makes 0 RPC requests", async ({ page, titled }) => {
+test("hydration reads the SSR page: mounting makes 0 RPC requests", async ({ page, titled }) => {
   const rpcRequests: Array<string> = [];
   page.on("request", (request) => {
     if (request.url().includes("/api/rpc")) rpcRequests.push(request.postData() ?? "");
@@ -35,11 +35,21 @@ test("hydration seeds the cache: mounting makes 0 RPC requests", async ({ page, 
   await expect(page.getByTestId("create-submit")).toBeEnabled();
   expect(rpcRequests, "hydration must not refetch ListTasks").toEqual([]);
 
-  // Validation never reaches the RPC.
+  // The browser validates the form (the schema's HTML constraints); it never reaches the RPC.
   await page.getByTestId("title").fill("");
   await page.getByTestId("create-submit").click();
-  await expect(page.getByTestId("title-error")).toBeVisible();
+  await expect(page.getByTestId("title-error")).toHaveText("Enter a title");
   expect(rpcRequests, "a validation failure must not call the RPC").toEqual([]);
+
+  // Live: the message follows every keystroke once shown.
+  await page.getByTestId("title").fill("   ");
+  await expect(page.getByTestId("title-error"), "spaces alone are blank").toBeVisible();
+  await page.getByTestId("title").fill("  ok ");
+  await expect(page.getByTestId("title-error")).toHaveCount(0);
+  await page.getByTestId("title").fill("");
+  await page.getByTestId("title").blur();
+  await expect(page.getByTestId("title-error")).toBeVisible();
+  expect(rpcRequests).toEqual([]);
 });
 
 /**

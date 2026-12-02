@@ -11,8 +11,8 @@ test("table: TanStack Table rows carry the list's actions", async ({ page, rows,
   const toggle = tableRow(open.id).getByTestId(`toggle-${open.id}`);
   const done = () => rows.read(open.id).then((server) => server?.done);
 
-  // A row ignores clicks while its write is in flight (the next CAS needs the
-  // confirmed version), so each click waits for the refetch its write triggers.
+  // A row's controls wait while its write is in flight and its page reloads
+  // (the next CAS needs the reloaded version), so each click waits for that reload.
   const refetched = () =>
     page.waitForResponse(
       (response) =>

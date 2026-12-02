@@ -100,6 +100,7 @@ const bodyRow = css({
   borderBottomWidth: "thin",
   fontSize: "sm",
   _hover: { bg: "muted/40" },
+  _busy: { opacity: "dim" },
 });
 
 const headerRow = css({
@@ -115,15 +116,15 @@ const headerRow = css({
 function TableRow({
   row,
   index,
-  confirmed,
+  busy,
   track,
 }: {
   readonly row: Row<Features, Task>;
   readonly index: number;
-  readonly confirmed: Task | undefined;
+  readonly busy: ReadonlySet<string>;
   readonly track: Track;
 }) {
-  const actions = useTaskActions(row.original, confirmed, track);
+  const actions = useTaskActions(row.original, busy, track);
   return (
     <RowActions value={actions}>
       <div
@@ -131,6 +132,7 @@ function TableRow({
         data-row
         role="row"
         aria-rowindex={index}
+        aria-busy={actions.pending || undefined}
         data-testid={`table-task-${row.original.id}`}
       >
         {row.getAllCells().map((cell) => (
@@ -150,11 +152,7 @@ function TableRow({
  * (docs/adr/0008-table-full-ssr.md). Rows carry the same actions as the list
  * (`useTaskActions`).
  */
-export function TaskTable({
-  page: { tasks, total, page, pageSize },
-  confirmed,
-  track,
-}: TaskViewProps) {
+export function TaskTable({ page: { tasks, total, page, pageSize }, busy, track }: TaskViewProps) {
   const table = useTable({
     features,
     data: [...tasks],
@@ -193,7 +191,7 @@ export function TaskTable({
               key={row.id}
               row={row}
               index={(page - 1) * pageSize + offset + 2}
-              confirmed={confirmed.get(row.id)}
+              busy={busy}
               track={track}
             />
           ))}

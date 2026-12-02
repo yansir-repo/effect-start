@@ -1,4 +1,4 @@
-import { reloadOnce } from "./errors.ts";
+import { reloadOnce } from "./reload.ts";
 
 /**
  * Runs first in `<head>`: a same-origin script or stylesheet that fails to

@@ -1,5 +1,3 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Exit } from "effect";
 import { LockIcon, LockOpenIcon, Trash2Icon } from "lucide-react";
 import {
   AlertDialog,
@@ -17,38 +15,39 @@ import type { ReactNode } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Toggle } from "@/components/ui/toggle";
 import { css, cx } from "styled-system/css";
-import { newest } from "../../core/shared/versioned.ts";
-import { sameShown, type Task, type TaskPage } from "../shared/tasks.ts";
-import { deleteTask, rowWriteState, setTaskLocked, toggleTask } from "./api.ts";
+import type { Task, TaskPage } from "../shared/tasks.ts";
+import type { RpcResult } from "../../core/web/rpc-client.ts";
+import { tasksRpc } from "./api.ts";
 
 /**
  * Every write goes through one tracker, keyed by its subject (a task id, or
- * "create"): starting a write clears that subject's error, finishing it reports
- * (message, stale-page refetch, other tabs). Errors of different subjects
- * coexist. It hands the exit back so the caller can react to its own outcome.
+ * "create"): starting a write clears that subject's error and marks it busy;
+ * finishing it reports (message, page reload, other tabs) and the subject
+ * stays busy until the reloaded page is on screen. Errors of different
+ * subjects coexist. It hands the result back so the caller can react to it.
  */
-export type Track = <A>(
+export type Track = <A, E extends { readonly _tag: string }>(
   subject: string,
-  write: () => Promise<Exit.Exit<A, unknown>>,
-) => Promise<Exit.Exit<A, unknown>>;
+  write: () => Promise<RpcResult<A, E>>,
+) => Promise<RpcResult<A, E>>;
 
 /**
- * What a view of the board renders from: the shown page, the server's rows to
- * write from (`confirmed`) and the write tracker. A route chooses its view, so
- * a view's dependencies load only with the route that renders it.
+ * What a view of the board renders from: the server's page, the subjects
+ * with a write in flight (`busy`) and the write tracker. A route chooses its
+ * view, so a view's dependencies load only with the route that renders it.
  */
 export interface TaskViewProps {
   readonly page: TaskPage;
-  readonly confirmed: ReadonlyMap<string, Task>;
+  readonly busy: ReadonlySet<string>;
   readonly track: Track;
 }
 
 export type TaskView = (props: TaskViewProps) => ReactNode;
 
 export interface TaskActions {
-  /** A provisional (`tmp:`) row: not on the server yet, so nothing to write. */
-  readonly provisional: boolean;
-  /** Toggle and delete are refused: provisional, or locked. */
+  /** A write of this row has not settled (written and reloaded): its controls wait. */
+  readonly pending: boolean;
+  /** Toggle and delete are refused: pending, or locked. */
   readonly frozen: boolean;
   readonly toggle: () => void;
   readonly setLocked: (locked: boolean) => void;
@@ -59,41 +58,30 @@ export interface TaskActions {
 /**
  * The row actions, shared by the list and the table.
  *
- * `task` is what the row shows (optimistic). The server's row is the newest
- * snapshot this client has: the page's row (`confirmed`) or a row one of its
- * writes returned (`rowWriteState`), whichever has the higher version; versions are
- * server-authored and increase with every write. Writes carry its version.
- * The row is writable once its last write has returned and what it shows is
- * that row's state; it does not wait for the page refetch. While a write is in
- * flight, or the shown row differs from the server's, clicks are ignored rather
- * than queued: the next CAS needs the version the previous write produced. That
- * guard is not shown, the optimistic value is already on screen.
+ * `task` is the server's row: the page shows nothing the server has not
+ * answered, so its `version` is the one a write must carry. While a write of
+ * the row is pending the row's controls are disabled, so no second write is
+ * sent with a version the first one superseded.
  */
-export function useTaskActions(task: Task, confirmed: Task | undefined, track: Track): TaskActions {
-  const toggle = useAtomSet(toggleTask(task.id), { mode: "promiseExit" });
-  const remove = useAtomSet(deleteTask(task.id), { mode: "promiseExit" });
-  const lock = useAtomSet(setTaskLocked(task.id), { mode: "promiseExit" });
-  const writes = useAtomValue(rowWriteState(task.id));
-  const provisional = task.id.startsWith("tmp:");
-  const known = newest([confirmed, ...writes.returned]);
-  const server =
-    !writes.inFlight && known !== undefined && sameShown(task, known) ? known : undefined;
-
+export function useTaskActions(task: Task, busy: ReadonlySet<string>, track: Track): TaskActions {
+  const pending = busy.has(task.id);
+  const frozen = pending || task.locked;
+  const target = { id: task.id, expectedVersion: task.version };
   return {
-    provisional,
-    frozen: provisional || task.locked,
+    pending,
+    frozen,
     toggle: () => {
-      if (server !== undefined && !server.locked) void track(task.id, () => toggle(server.version));
+      if (!frozen) void track(task.id, () => tasksRpc("ToggleTask", target));
     },
     setLocked: (locked) => {
-      if (server !== undefined) {
-        void track(task.id, () => lock({ expectedVersion: server.version, locked }));
-      }
+      if (!pending) void track(task.id, () => tasksRpc("SetTaskLocked", { ...target, locked }));
     },
     remove: () =>
-      server !== undefined && !server.locked
-        ? track(task.id, () => remove(server.version)).then(Exit.isSuccess)
-        : Promise.resolve(false),
+      frozen
+        ? Promise.resolve(false)
+        : track(task.id, () => tasksRpc("DeleteTask", target)).then(
+            (result) => result._tag === "Success",
+          ),
   };
 }
 
@@ -148,7 +136,7 @@ export function TaskRowActions({
         aria-label={`${task.locked ? "Unlock" : "Lock"} ${task.title}`}
         title={task.locked ? "Unlock" : "Lock"}
         data-testid={`lock-${task.id}`}
-        disabled={actions.provisional}
+        disabled={actions.pending}
         className={cx(reveal && revealed)}
         onPressedChange={actions.setLocked}
       >

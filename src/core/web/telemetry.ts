@@ -1,28 +1,19 @@
-import { Option, Schema } from "effect";
 import { onCLS, onFCP, onINP, onLCP, onTTFB, type Metric } from "web-vitals";
-import {
-  BEACON_LIMIT_BYTES,
-  CLOSED,
-  ErrorName,
-  TelemetryBeacon,
-  type TelemetryEvent,
-} from "../shared/telemetry.ts";
+import type { TelemetryEvent } from "../shared/telemetry.ts";
+import { BEACON_LIMIT_BYTES, ERROR_NAME } from "../shared/telemetry-rules.ts";
 
 /**
- * Browser telemetry: Web Vitals and uncaught errors/rejections, encoded
- * through `TelemetryEvent` (`src/core/shared/telemetry.ts`), the schema the route
- * decodes with. An error reports its class and its script position, never
- * its message or the rejection's text: either can quote a task title.
+ * Browser telemetry: Web Vitals and uncaught errors/rejections, typed by
+ * `TelemetryEvent` (`src/core/shared/telemetry.ts`). The beacon route decodes
+ * every event with that schema, closed, before logging it: the browser runs
+ * no validator (docs/adr/0011-effect-stays-on-the-server.md). An error
+ * reports its class and its script position, never its message or the
+ * rejection's text: either can quote a task title.
  */
-
-const encode = Schema.encodeUnknownOption(TelemetryBeacon);
-const isErrorName = Schema.is(ErrorName);
 
 const send = (event: TelemetryEvent): void => {
   if (typeof navigator === "undefined" || typeof navigator.sendBeacon !== "function") return;
-  const body = encode(event, CLOSED);
-  if (Option.isNone(body)) return;
-  const blob = new Blob([body.value], { type: "application/json" });
+  const blob = new Blob([JSON.stringify(event)], { type: "application/json" });
   if (blob.size > BEACON_LIMIT_BYTES) return;
   navigator.sendBeacon("/api/telemetry", blob);
 };
@@ -32,7 +23,7 @@ const path = () => location.pathname;
 /** A class name, or the value's `typeof` for a thrown non-Error. */
 const nameOf = (value: unknown): string => {
   const name = value instanceof Error ? value.name : typeof value;
-  return isErrorName(name) ? name : "Error";
+  return ERROR_NAME.test(name) ? name : "Error";
 };
 
 /**

@@ -1,8 +1,8 @@
 import { Clock, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { escapeLike } from "../shared/query.ts";
+import { resolveQuery } from "../shared/rules.ts";
 import {
-  resolveQuery,
   Task,
   TaskConflict,
   TaskLocked,

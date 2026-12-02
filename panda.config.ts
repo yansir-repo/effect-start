@@ -58,8 +58,8 @@ export default defineConfig({
       on: `&:is([aria-pressed=true], [data-pressed], [aria-current=page], ${chosenThemeOption})`,
       /** Inside a section whose page answers another URL than the current one. */
       switching: "[data-switching] &",
-      /** A `tmp:` row, not on the server yet. */
-      provisional: "&[data-provisional]",
+      /** A row with a write in flight (`aria-busy`): written, not yet reloaded. */
+      busy: "&[aria-busy=true]",
     },
   },
 

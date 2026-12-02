@@ -1,9 +1,8 @@
 import { createFileRoute, lazyRouteComponent } from "@tanstack/react-router";
-import { Schema } from "effect";
-import { preloadTasks } from "../app/server/preload.ts";
-import { TaskFilter } from "../tasks/shared/tasks.ts";
+import { loadTasks } from "../app/server/preload.ts";
+import { validSearch } from "../tasks/web/search.ts";
 import { RoutePending } from "../core/web/RouteStates.tsx";
-import { TaskRoute } from "../tasks/web/TaskRoute.tsx";
+import { TaskBoard } from "../tasks/web/TaskBoard.tsx";
 import { TaskTable } from "../tasks/web/TaskTable.tsx";
 
 const RouteError = lazyRouteComponent(() => import("../core/web/RouteStates.tsx"), "RouteError");
@@ -13,12 +12,12 @@ const RouteError = lazyRouteComponent(() => import("../core/web/RouteStates.tsx"
  * (docs/adr/0008-table-full-ssr.md).
  */
 export const Route = createFileRoute("/table")({
-  validateSearch: Schema.toStandardSchemaV1(TaskFilter),
+  validateSearch: validSearch,
   loaderDeps: ({ search }) => search,
-  loader: ({ deps }) => preloadTasks(deps),
+  loader: ({ deps }) => loadTasks(deps),
   component: () => (
-    <TaskRoute
-      seed={Route.useLoaderData()}
+    <TaskBoard
+      page={Route.useLoaderData()}
       filter={Route.useSearch()}
       to="/table"
       view={TaskTable}

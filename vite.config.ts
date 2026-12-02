@@ -12,12 +12,15 @@ import { defineConfig, type Plugin } from "vite-plus";
  * matter how the module got there (static, dynamic or re-exported import).
  * `src/app/server/preload.ts` is the one server module the client may contain:
  * Start's compiler removes its server branch (`createIsomorphicFn`).
+ *
+ * Effect is server-only too (docs/adr/0011-effect-stays-on-the-server.md): the
+ * browser imports a schema or the RPC group as a type, never as a value.
  */
 const SERVER_ONLY: ReadonlyArray<RegExp> = [
   /^cloudflare:/,
   /\/src\/(?:core|tasks)\/server\//,
   /\/src\/app\/server\/(?!preload\.ts$)/,
-  /\/node_modules\/.*\/(?:@effect\/sql-d1|@effect\/sql|jose)\//,
+  /\/node_modules\/(?:.*\/)?(?:effect|@effect\/[^/]+|jose)\//,
   /@tanstack\/react-start\/server/,
 ];
 
@@ -84,6 +87,9 @@ const run = (tasks: ReadonlyArray<string>) => tasks.map((task) => `vp run ${task
  */
 export default defineConfig({
   resolve: { tsconfigPaths: true },
+  // The OAuth callback and the E2E's base URL name this port: when it is
+  // taken, `vp dev` fails instead of moving to another one.
+  server: { port: 5173, strictPort: true },
   define: { __RPC_CONTRACT__: JSON.stringify(rpcContract) },
   plugins: process.env.VITEST
     ? []

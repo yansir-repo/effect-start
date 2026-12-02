@@ -1,7 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Schema } from "effect";
 import { matchesQuery } from "../shared/query.ts";
-import { resolveQuery, type TaskFilter } from "../shared/tasks.ts";
+import { resolveQuery } from "../shared/rules.ts";
+import type { TaskFilter } from "../shared/tasks.ts";
 import { listTasks } from "./tasks.ts";
 import { migratedDatabase, testRequestLayer } from "../../core/server/testing/sqlite.ts";
 import { TASK_SPAN_ATTRIBUTE_KEYS } from "./telemetry.ts";

@@ -1,5 +1,5 @@
 import { formatDate } from "../../core/shared/locale.ts";
-import type { Priority } from "../shared/tasks.ts";
+import type { Priority } from "../shared/rules.ts";
 
 export const priorityLabel: Record<Priority, string> = {
   low: "Low",
