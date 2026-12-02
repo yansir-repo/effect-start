@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import pandacss from "@pandacss/dev/postcss";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
@@ -95,7 +96,14 @@ const run = (tasks: ReadonlyArray<string>) => tasks.map((task) => `vp run ${task
  * the same resolver (the `@/` alias) without the framework plugins.
  */
 export default defineConfig({
-  resolve: { tsconfigPaths: true },
+  resolve: {
+    tsconfigPaths: true,
+    // An optional peer Think's import graph names but never runs:
+    // `src/app/server/no-just-bash.ts` (failure model, removal condition).
+    alias: {
+      "just-bash": fileURLToPath(new URL("./src/app/server/no-just-bash.ts", import.meta.url)),
+    },
+  },
   // The OAuth callback and the E2E's base URL name this port: when it is
   // taken, `vp dev` fails instead of moving to another one.
   server: { port: 5173, strictPort: true },

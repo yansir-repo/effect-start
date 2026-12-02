@@ -46,6 +46,44 @@ const signIn = async () => {
   fs.writeFileSync(SESSION_STATE, JSON.stringify(state), { mode: 0o600 });
 };
 
+/** Open the E2E user's conversation; resolves with the transcript length it is sent on connect. */
+const connectConversation = (onOpen: (socket: WebSocket) => void = () => {}) =>
+  new Promise<number>((resolve, reject) => {
+    const url = new URL("/agents/chat-agent/me", base);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    // Node's WebSocket (undici) takes request headers: the session cookie, and
+    // the Origin the Worker requires of a socket (docs/adr/0013-think-chat-agent.md).
+    const socket = new WebSocket(url, {
+      headers: { ...sessionHeader(), origin: new URL(base).origin },
+    } as unknown as string[]);
+    const timer = setTimeout(() => reject(new Error(`no conversation at ${url}`)), 15_000);
+    socket.addEventListener("open", () => onOpen(socket));
+    socket.addEventListener("error", () => reject(new Error(`conversation socket failed: ${url}`)));
+    socket.addEventListener("message", (event) => {
+      const frame = JSON.parse(String(event.data)) as { type: string; messages?: unknown[] };
+      if (frame.type !== "cf_agent_chat_messages") return;
+      clearTimeout(timer);
+      socket.close();
+      resolve(frame.messages?.length ?? 0);
+    });
+  });
+
+/**
+ * Every run starts from an empty conversation: the E2E user has one, shared by
+ * every test (`chat.spec.ts`), and it would otherwise grow with every run,
+ * here and on staging. Cleared, then read back empty on a new connection.
+ */
+const clearConversation = async () => {
+  await connectConversation((socket) =>
+    socket.send(JSON.stringify({ type: "cf_agent_chat_clear" })),
+  );
+  // The clear is applied by the object, not by the close: read until it shows.
+  for (let attempt = 0; attempt < 20; attempt++) {
+    if ((await connectConversation()) === 0) return;
+  }
+  throw new Error("the E2E conversation was not cleared");
+};
+
 export default async function globalSetup() {
   await signIn();
   const health = await fetch(base, { headers: sessionHeader(), redirect: "manual" }).catch(
@@ -61,4 +99,5 @@ export default async function globalSetup() {
     throw new Error("seed-locked is required (SSR and table checks); run `vp run db:seed`");
   }
   await removeRows(PREFIX.trim());
+  await clearConversation();
 }

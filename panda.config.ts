@@ -104,6 +104,8 @@ export default defineConfig({
         xs: { value: "20rem" },
         "3xl": { value: "48rem" },
         tableBody: { value: "28rem" },
+        // The assistant's message log scrolls past this height (src/tasks/web/ChatPane.tsx).
+        chatLog: { value: "24rem" },
       },
       fonts: {
         sans: {

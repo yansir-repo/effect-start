@@ -28,6 +28,9 @@ const BUDGET_KB = {
   // Hook Form). A budget near 260 again means Effect, or its weight, came back.
   "/": 170,
   "/table": 177,
+  // The list plus a placeholder: the assistant (Think's client and the AI SDK,
+  // ~83 KB gzip) loads after hydration, outside the first load (ADR 0013).
+  "/chat": 171,
 };
 
 builtConfig("bundle-budget");

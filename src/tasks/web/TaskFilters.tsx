@@ -9,7 +9,7 @@ import { parseFilter, resolveQuery, searchText, type TaskStatus } from "../share
 import type { TaskFilter, TaskPage } from "../shared/tasks.ts";
 import { latestOnly } from "../../core/web/platform.ts";
 
-type To = "/" | "/table";
+type To = "/" | "/table" | "/chat";
 
 const spinning = css({ animation: "spin" });
 

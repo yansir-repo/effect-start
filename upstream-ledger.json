@@ -1,0 +1,22 @@
+{
+  "$comment": "Every workaround of an upstream defect, its ticket and the condition that deletes it. src/upstream-ledger.test.ts fails on a missing file, a malformed ticket, or an entry whose fix the installed version already ships. An upgrade of agents or @cloudflare/think starts here.",
+  "entries": [
+    {
+      "id": "no-just-bash",
+      "files": ["src/app/server/no-just-bash.ts", "vite.config.ts"],
+      "what": "agents/skills/runner imports the optional peer just-bash at the top level and Think imports the runner, so the Worker build fails on a package nothing here runs; vite.config.ts resolves it to a stub that refuses if called.",
+      "status": "reported",
+      "upstream": ["https://github.com/cloudflare/agents/issues/2842"],
+      "removeWhen": "the runner imports just-bash lazily, or Think stops importing the runner."
+    },
+    {
+      "id": "e2e-chat-turn-lock",
+      "files": ["scripts/e2e/chat.spec.ts"],
+      "what": "agents 0.34 stores a message sent while another turn runs at once, so concurrent E2E turns in the E2E user's one conversation interleave; chat.spec.ts takes turns one at a time.",
+      "status": "fixed-upstream",
+      "upstream": ["https://github.com/cloudflare/agents/pull/2929"],
+      "fixedIn": { "package": "agents", "version": "0.35.0" },
+      "removeWhen": "the upgrade to agents 0.35 (a message is stored when its own turn starts): delete oneTurnAtATime."
+    }
+  ]
+}

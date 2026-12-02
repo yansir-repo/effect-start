@@ -73,7 +73,7 @@ export function TaskBoard({
 }: {
   readonly page: TaskPage;
   readonly filter: TaskFilter;
-  readonly to: "/" | "/table";
+  readonly to: "/" | "/table" | "/chat";
   readonly view: TaskView;
 }) {
   const router = useRouter();

@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ChatRouteImport } from './routes/chat'
 import { Route as TableRouteImport } from './routes/table'
 import { Route as ApiExportRouteImport } from './routes/api/export'
 import { Route as ApiRpcRouteImport } from './routes/api/rpc'
@@ -18,6 +19,11 @@ import { Route as ApiTelemetryRouteImport } from './routes/api/telemetry'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChatRoute = ChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TableRoute = TableRouteImport.update({
@@ -43,6 +49,7 @@ const ApiTelemetryRoute = ApiTelemetryRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/chat': typeof ChatRoute
   '/table': typeof TableRoute
   '/api/export': typeof ApiExportRoute
   '/api/rpc': typeof ApiRpcRoute
@@ -50,6 +57,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/chat': typeof ChatRoute
   '/table': typeof TableRoute
   '/api/export': typeof ApiExportRoute
   '/api/rpc': typeof ApiRpcRoute
@@ -58,6 +66,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/chat': typeof ChatRoute
   '/table': typeof TableRoute
   '/api/export': typeof ApiExportRoute
   '/api/rpc': typeof ApiRpcRoute
@@ -65,15 +74,23 @@ export interface FileRoutesById {
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/table' | '/api/export' | '/api/rpc' | '/api/telemetry'
+  fullPaths:
+    '/' | '/chat' | '/table' | '/api/export' | '/api/rpc' | '/api/telemetry'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/table' | '/api/export' | '/api/rpc' | '/api/telemetry'
+  to: '/' | '/chat' | '/table' | '/api/export' | '/api/rpc' | '/api/telemetry'
   id:
-    '__root__' | '/' | '/table' | '/api/export' | '/api/rpc' | '/api/telemetry'
+    | '__root__'
+    | '/'
+    | '/chat'
+    | '/table'
+    | '/api/export'
+    | '/api/rpc'
+    | '/api/telemetry'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ChatRoute: typeof ChatRoute
   TableRoute: typeof TableRoute
   ApiExportRoute: typeof ApiExportRoute
   ApiRpcRoute: typeof ApiRpcRoute
@@ -87,6 +104,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/chat': {
+      id: '/chat'
+      path: '/chat'
+      fullPath: '/chat'
+      preLoaderRoute: typeof ChatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/table': {
@@ -122,6 +146,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ChatRoute: ChatRoute,
   TableRoute: TableRoute,
   ApiExportRoute: ApiExportRoute,
   ApiRpcRoute: ApiRpcRoute,

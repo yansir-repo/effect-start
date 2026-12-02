@@ -6,6 +6,8 @@ allowBuilds:
   esbuild: true
   sharp: true
   "@parcel/watcher": false
+  # agents → mimetext → @babel/runtime-corejs3: its postinstall only prints a funding notice.
+  core-js-pure: false
 
 # The toolchain is Vite+ (`vp`): vite is its core (`@voidzero-dev/vite-plus-core`,
 # versioned as the Vite it is), vitest is the one it drives. Every package that asks for

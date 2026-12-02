@@ -246,12 +246,77 @@ const smoke = async () => {
     "SSR renders the table row",
   );
 
+  // 6. The chat agent (docs/adr/0013-think-chat-agent.md): only the signed-in
+  // user's own conversation, same-origin; its turns write through the RPC.
+  const upgrade = { upgrade: "websocket", origin: BASE };
+  const agentStatus = async (path, headers) =>
+    (await mf.dispatchFetch(new URL(path, BASE).toString(), { headers })).status;
+  assert.equal(await agentStatus("/agents/chat-agent/me", upgrade), 401, "no session, no socket");
+  assert.equal(
+    await agentStatus("/agents/chat-agent/me", {
+      ...upgrade,
+      cookie,
+      origin: "https://elsewhere.example",
+    }),
+    403,
+    "a socket from another origin is refused",
+  );
+  assert.equal(
+    await agentStatus("/agents/chat-agent/another-conversation", { ...upgrade, cookie }),
+    404,
+    "no one else's conversation",
+  );
+  const opened = await mf.dispatchFetch(new URL("/agents/chat-agent/me", BASE).toString(), {
+    headers: { ...upgrade, cookie },
+  });
+  assert.equal(opened.status, 101, "the user's own conversation opens");
+  const socket = opened.webSocket;
+  socket.accept();
+  /** One user message, answered by the scripted model; resolves when the turn ends. */
+  const turn = (id, text) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`chat turn ${id} did not end`)), 30_000);
+      const onMessage = (event) => {
+        const frame = JSON.parse(event.data);
+        if (frame.type !== "cf_agent_use_chat_response" || frame.id !== id || !frame.done) return;
+        clearTimeout(timer);
+        socket.removeEventListener("message", onMessage);
+        resolve(frame);
+      };
+      socket.addEventListener("message", onMessage);
+      socket.send(
+        JSON.stringify({
+          id,
+          type: "cf_agent_use_chat_request",
+          init: {
+            method: "POST",
+            body: JSON.stringify({
+              trigger: "submit-message",
+              messages: [{ id: `${id}-user`, role: "user", parts: [{ type: "text", text }] }],
+            }),
+          },
+        }),
+      );
+    });
+  await turn("smoke-create", 'Create a task titled "Smoke agent".');
+  await turn("smoke-done", 'Mark the task "Smoke agent" as done.');
+  socket.close();
+  const agentRow = await db
+    .prepare("SELECT owner, done, version FROM tasks WHERE title = 'Smoke agent'")
+    .first();
+  assert.deepEqual(
+    agentRow,
+    { owner: E2E_EMAIL, done: 1, version: 2 },
+    "the agent created the task for its owner, then toggled it with the version it read",
+  );
+
   console.log(
     JSON.stringify({
       ok: true,
       assets: referenced.length,
       rows: listed.total,
       crossSite: crossSite.status,
+      agent: agentRow.version,
     }),
   );
 };

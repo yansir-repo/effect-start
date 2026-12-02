@@ -10,6 +10,8 @@
  * (`BETTER_AUTH_URL` is the local origin), the allowlist is the E2E identity,
  * and `signIn()` writes a live session the way a Google sign-in would and
  * returns its signed cookie (`scripts/session.mjs`). Google is not called.
+ * The chat agent's Durable Objects run on the same temporary storage, with the
+ * scripted model (no provider is called either).
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -109,6 +111,12 @@ export const bootBuiltWorker = async ({
       .filter(([, binding]) => binding.type === "text")
       .map(([name, binding]) => [name, binding.value]),
   );
+  // Every Durable Object the build binds, on SQLite storage as deployed.
+  const durableObjects = Object.fromEntries(
+    Object.entries(config.env)
+      .filter(([, binding]) => binding.type === "durable-object")
+      .map(([name, binding]) => [name, { className: binding.exportName, useSQLite: true }]),
+  );
   const persist = fs.mkdtempSync(path.join(os.tmpdir(), `effect-start-${caller}-`));
   // Miniflare 5 takes the new options shape; the v4 shape converts losslessly
   // (the Cloudflare Vite plugin does the same).
@@ -123,7 +131,12 @@ export const bootBuiltWorker = async ({
         ...TEST_SECRETS,
         BETTER_AUTH_URL: LOCAL_ORIGIN,
         ALLOWED_EMAILS: allowed,
+        // A built Worker under workerd never calls a model provider: the chat
+        // agent runs the scripted model (src/app/server/scripted-model.ts).
+        CHAT_MODEL: "scripted",
       },
+      durableObjects,
+      durableObjectsPersist: persist,
       d1Databases: { DB: config.env.DB.id },
       d1Persist: persist,
       ...(assets

@@ -137,6 +137,7 @@ function RootDocument(): ReactNode {
                 [
                   ["/", "List"],
                   ["/table", "Table"],
+                  ["/chat", "Chat"],
                 ] as const
               ).map(([to, label]) => (
                 <Link

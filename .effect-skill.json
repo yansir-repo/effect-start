@@ -50,6 +50,24 @@
       "owner": "Sign-in HTTP boundary",
       "reason": "The request middleware answers the sign-in paths before any route (docs/adr/0012-better-auth.md): the static sign-in page, the redirect that starts Google sign-in and the one that ends a session (both carrying Better Auth's Set-Cookie), and the redirect or status that refuses a request without an allowed session. Better Auth's own handler and API are Promise and Response APIs; the platform Response is the product here.",
       "rules": ["EFF402"]
+    },
+    {
+      "path": "src/core/server/agent.ts",
+      "owner": "Chat agent HTTP boundary",
+      "reason": "The agent route answers before the agent router (docs/adr/0013-think-chat-agent.md): an empty 403/404 refusal, and the request rewritten to the user's own conversation name. Native Request/Response are the platform edge here, as in auth-routes.ts.",
+      "rules": ["EFF402"]
+    },
+    {
+      "path": "src/core/server/security-headers.ts",
+      "owner": "Response headers",
+      "reason": "The Worker's security headers are applied to a native Response (Start's request middleware and the agent route, src/server.ts): headers are immutable on a fetched Response, so the policy rebuilds it once with the same body and status.",
+      "rules": ["EFF402"]
+    },
+    {
+      "path": "src/app/server/no-just-bash.ts",
+      "owner": "Build stub for an optional peer",
+      "reason": "Stands in for just-bash, which Think's import graph names but never runs (skill script runner not enabled); it throws only if something ever calls it. Removal condition: cloudflare/agents issue 2842.",
+      "rules": ["EFF025"]
     }
   ],
   "hostTooling": [

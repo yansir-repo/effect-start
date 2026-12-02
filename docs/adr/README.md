@@ -18,6 +18,7 @@ Every ADR has: **Status**, **Trigger** (the failure that forced the decision), *
 | [0010 Staging gate](0010-staging-gate.md) | One build; staging deploy + E2E before production, from GitHub Actions |
 | [0011 Effect stays on the server](0011-effect-stays-on-the-server.md) | The server is the only decoder; no optimistic state; plain browser rules proven equal to the schemas |
 | [0012 Better Auth](0012-better-auth.md) | Google sign-in, sessions in D1, one allowlist checked at sign-in and on every request; no bypass |
+| [0013 Think chat agent](0013-think-chat-agent.md) | One conversation per user, owned by construction; its tools are the RPC; the assistant is in no first load |
 
 ## Generated (do not edit)
 

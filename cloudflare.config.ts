@@ -1,7 +1,8 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, exports } from "cf/config";
 
 /**
- * The Worker is TanStack Start's server entry; the RPC route inside it is the
+ * The Worker is `src/server.ts`: TanStack Start, plus the chat agent's Durable
+ * Object (docs/adr/0013-think-chat-agent.md). The RPC route inside Start is the
  * Effect contract (`src/routes/api/rpc.ts`).
  *
  * Every deploy target, the one place its Worker name, URL and D1 database
@@ -14,11 +15,13 @@ export const TARGETS = {
     worker: "effect-start",
     url: "https://effect-start.yansir.workers.dev",
     d1: { name: "effect-start-db", id: "8b8dca0b-4c6d-4b47-b4b7-be41ff5da3bb" },
+    chatModel: "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
   },
   staging: {
     worker: "effect-start-staging",
     url: "https://effect-start-staging.yansir.workers.dev",
     d1: { name: "effect-start-staging-db", id: "52bbbdf3-98c7-4864-b2b9-290fe5e416b1" },
+    chatModel: "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
   },
 } as const;
 
@@ -37,6 +40,10 @@ export const DEV_URL = "http://localhost:5173";
  * the secrets are set on each Worker (`cf workers secrets`) and in `.dev.vars`
  * for `vp dev`, never in this public repository. `ALLOWED_EMAILS` is the
  * allowlist (comma-separated).
+ *
+ * The chat agent (docs/adr/0013-think-chat-agent.md): one Durable Object per
+ * user (`ChatAgent`), and the target's model. `vp dev` runs the scripted model
+ * and has no `AI` binding, so it needs no Cloudflare credentials.
  */
 export const workerEnv = (target: Target, deployed: boolean) => ({
   DB: bindings.d1(TARGETS[target].d1),
@@ -45,6 +52,9 @@ export const workerEnv = (target: Target, deployed: boolean) => ({
   GOOGLE_CLIENT_ID: bindings.secret(),
   GOOGLE_CLIENT_SECRET: bindings.secret(),
   ALLOWED_EMAILS: bindings.secret(),
+  ChatAgent: bindings.durableObject({ worker: TARGETS[target].worker, exportName: "ChatAgent" }),
+  CHAT_MODEL: bindings.text(deployed ? TARGETS[target].chatModel : "scripted"),
+  ...(deployed ? { AI: bindings.ai({}) } : {}),
 });
 
 export default defineConfig(({ mode }) => {
@@ -54,7 +64,8 @@ export default defineConfig(({ mode }) => {
       name: TARGETS.production.worker,
       compatibilityDate: "2026-11-29",
       compatibilityFlags: ["nodejs_compat"],
-      entrypoint: "@tanstack/react-start/server-entry",
+      entrypoint: "./src/server.ts",
+      exports: { ChatAgent: exports.durableObject({ storage: "sqlite" }) },
       // Traces are head-sampled (deployed 10%, development every request);
       // logs, where the Effect span lines and beacons are, are kept at 1.
       // Sampling decides what is observed, never what happened: an absent
