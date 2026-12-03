@@ -42,12 +42,11 @@ export const DEV_URL = "http://localhost:5173";
  * allowlist (comma-separated).
  *
  * The chat agent (docs/adr/0013-think-chat-agent.md): one Durable Object per
- * user (`ChatAgent`), and the target's model. `vp dev` runs the scripted model
- * and has no `AI` binding, so it needs no Cloudflare credentials; `CHAT_LIVE=1 vp dev`
- * runs the target's model through a remote `AI` binding instead (the account
- * `cf login` holds; Workers AI has no local simulator).
+ * user (`ChatAgent`), and the target's model. Workers AI has no local
+ * simulator: `vp dev` calls it remotely, as the account `cf login` holds (CI:
+ * `CLOUDFLARE_API_TOKEN`).
  */
-export const workerEnv = (target: Target, deployed: boolean, live = deployed) => ({
+export const workerEnv = (target: Target, deployed: boolean) => ({
   DB: bindings.d1(TARGETS[target].d1),
   BETTER_AUTH_URL: bindings.text(deployed ? TARGETS[target].url : DEV_URL),
   BETTER_AUTH_SECRET: bindings.secret(),
@@ -55,8 +54,8 @@ export const workerEnv = (target: Target, deployed: boolean, live = deployed) =>
   GOOGLE_CLIENT_SECRET: bindings.secret(),
   ALLOWED_EMAILS: bindings.secret(),
   ChatAgent: bindings.durableObject({ worker: TARGETS[target].worker, exportName: "ChatAgent" }),
-  CHAT_MODEL: bindings.text(live ? TARGETS[target].chatModel : "scripted"),
-  ...(live ? { AI: bindings.ai({ dev: { remote: true } }) } : {}),
+  CHAT_MODEL: bindings.text(TARGETS[target].chatModel),
+  AI: bindings.ai({ dev: { remote: true } }),
 });
 
 export default defineConfig(({ mode }) => {
@@ -78,7 +77,7 @@ export default defineConfig(({ mode }) => {
         logs: { enabled: true, headSamplingRate: 1 },
         redactQueryString: true,
       },
-      env: workerEnv("production", deployed, deployed || process.env.CHAT_LIVE === "1"),
+      env: workerEnv("production", deployed),
     },
   };
 });

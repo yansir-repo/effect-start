@@ -9,6 +9,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { css } from "styled-system/css";
 import { matchesQuery } from "../shared/query.ts";
 import {
+  NEW_TASK_DEFAULTS,
   PRIORITIES,
   resolveQuery,
   TEXT_MAX_LENGTH,
@@ -322,7 +323,7 @@ function CreateTaskForm({
   readonly onNotice: (message: string | null) => void;
 }) {
   const hydrated = useHydrated();
-  const [due] = useState(() => utcDateFromNow(7));
+  const [due] = useState(() => utcDateFromNow(NEW_TASK_DEFAULTS.dueInDays));
   const [shown, setShown] = useState<Partial<Record<FieldName, string>>>({});
   const [submitting, setSubmitting] = useState(false);
   // A ref is synchronous; state alone can lose a fast double click.
@@ -429,7 +430,7 @@ function CreateTaskForm({
           id="priority"
           name="priority"
           required
-          defaultValue="medium"
+          defaultValue={NEW_TASK_DEFAULTS.priority}
           {...live}
           {...invalid("priority")}
           size="lg"

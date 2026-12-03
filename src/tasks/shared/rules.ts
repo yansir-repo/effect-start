@@ -22,6 +22,15 @@ export const TEXT_MAX_LENGTH = 120;
 export const NON_BLANK = /\S/;
 export const TITLE_REQUIRED = "Enter a title";
 
+/**
+ * A new task's fields the user left unsaid: the create form's initial values
+ * and what the assistant fills in (`src/app/server/chat-agent.ts`).
+ */
+export const NEW_TASK_DEFAULTS: { readonly dueInDays: number; readonly priority: Priority } = {
+  dueInDays: 7,
+  priority: "medium",
+};
+
 export const DEFAULT_PAGE_SIZE = 20;
 export const MAX_PAGE_SIZE = 100;
 

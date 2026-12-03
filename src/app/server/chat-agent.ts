@@ -4,6 +4,7 @@ import { DateTime, Effect } from "effect";
 import { conversationName } from "../../core/server/agent.ts";
 import type { User } from "../../core/server/user.ts";
 import { TASK_TOOLS } from "../../tasks/shared/agent-tools.ts";
+import { NEW_TASK_DEFAULTS } from "../../tasks/shared/rules.ts";
 import { taskTools } from "../../tasks/server/agent-tools.ts";
 import { runRequest, runRpc } from "./runtime.ts";
 import { scriptedModel } from "./scripted-model.ts";
@@ -22,7 +23,13 @@ const SYSTEM_PROMPT = [
   "Answer briefly. Never invent tasks, ids or versions.",
 ].join("\n");
 
-const today = DateTime.now.pipe(Effect.map(DateTime.formatIsoDateUtc));
+/** Today, and the due date of a new task the user gave none (the create form's default). */
+const dates = DateTime.now.pipe(
+  Effect.map((now) => ({
+    today: DateTime.formatIsoDateUtc(now),
+    due: DateTime.formatIsoDateUtc(DateTime.add(now, { days: NEW_TASK_DEFAULTS.dueInDays })),
+  })),
+);
 
 /**
  * One user's conversation (docs/adr/0013-think-chat-agent.md). Its name is
@@ -34,8 +41,10 @@ const today = DateTime.now.pipe(Effect.map(DateTime.formatIsoDateUtc));
 export class ChatAgent extends Think<Cloudflare.Env> {
   override maxSteps = MAX_STEPS;
 
+  /** The target's model; the built-Worker smoke binds `CHAT_MODEL` to "scripted" (`scripts/built-worker.mjs`). */
   override getModel() {
-    return this.env.CHAT_MODEL === "scripted" ? scriptedModel : this.env.CHAT_MODEL;
+    const model: string = this.env.CHAT_MODEL;
+    return model === "scripted" ? scriptedModel : model;
   }
 
   override getSystemPrompt(): string {
@@ -48,11 +57,15 @@ export class ChatAgent extends Think<Cloudflare.Env> {
     return taskTools((call) => runRpc(user, call));
   }
 
-  /** Only the task tools (no workspace, skills or MCP), and today's date. */
+  /** Only the task tools (no workspace, skills or MCP), today's date and a new task's defaults. */
   override beforeTurn(): Promise<TurnConfig> {
-    return runRequest(today).then((date) => ({
+    return runRequest(dates).then(({ today, due }) => ({
       activeTools: [...TASK_TOOLS],
-      instructions: `${SYSTEM_PROMPT}\nToday is ${date}.`,
+      instructions: [
+        SYSTEM_PROMPT,
+        `Today is ${today}.`,
+        `A new task the user gives no due date is due ${due}; with no priority it is ${NEW_TASK_DEFAULTS.priority}. Create it with those instead of asking.`,
+      ].join("\n"),
     }));
   }
 

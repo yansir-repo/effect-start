@@ -7,10 +7,9 @@ import { expect, test } from "./fixtures.ts";
 /**
  * The assistant (docs/adr/0013-think-chat-agent.md): what it writes goes
  * through the RPC for the signed-in user, and the board shows the server's row
- * once the turn ends, here and in another tab. The requests are sentences a
- * real model reads as the scripted one does, and every assertion is the
- * server's state (the board, the row's version), never the reply's wording,
- * so the same tests hold whichever model the target runs.
+ * once the turn ends, here and in another tab. The target's model answers
+ * (Workers AI, `vp dev` included), so every assertion is the server's state
+ * (the board, the row's version), never the reply's wording.
  *
  * Every test shares the E2E user's one conversation (tests run in parallel, in
  * both engines), so each asserts only on its own tag: the board reads `?q=<tag>`.
@@ -18,12 +17,17 @@ import { expect, test } from "./fixtures.ts";
  * Turns take one at a time, across workers and engines (`oneTurnAtATime`).
  * Failure model: agents 0.34 stores a message sent while another turn runs
  * at once, so that turn's prompt ends with someone else's message and the
- * scripted model (which answers the last message) skips its own. Removal
+ * model may answer that one instead of its own. Removal
  * condition: agents 0.35, which stores it when its own turn starts
  * (transcript U1, A1, U2, A2; cloudflare/agents PR 2929): delete the lock.
  */
 const LOCK = path.join(os.tmpdir(), "effect-start-e2e-chat-turn");
 const STALE_MS = 60_000;
+
+// A test waits for the turns queued before its own (up to the lock's poll),
+// then takes its turn (up to `STALE_MS`): a shorter test timeout would end the
+// test, and release the lock, while its turn still runs.
+test.describe.configure({ timeout: 4 * STALE_MS });
 
 const claimLock = (): boolean => {
   try {

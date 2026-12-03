@@ -1,13 +1,12 @@
 import type { LanguageModel } from "ai";
 
 /**
- * A deterministic model for the targets that must not call a provider: `vp dev`,
- * the built-Worker smoke and the E2E (docs/adr/0013-think-chat-agent.md). It is a
+ * A deterministic model for the one run that cannot call a provider: the
+ * built-Worker smoke under Miniflare (docs/adr/0013-think-chat-agent.md). It is a
  * model, not a bypass: the agent, its tools, the RPC and the owner's checks run
  * exactly as with Workers AI; only the words are scripted.
  *
- * The script reads the last message, in sentences a real model reads the same way
- * (the E2E runs against either, `scripts/e2e/chat.spec.ts`):
+ * The script reads the last message, in sentences a real model reads the same way:
  * - a tool's result → one sentence naming the tool and how it ended;
  * - `Create a task titled "<title>"` → `create_task` (due 2099-12-31, medium);
  * - `Mark the task "<title>" as done` → `list_tasks` for the title, then
