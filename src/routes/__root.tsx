@@ -91,10 +91,14 @@ function RootDocument(): ReactNode {
             className={css({
               mx: "auto",
               display: "flex",
+              // The row wraps rather than overflows: its width depends on the
+              // platform's fonts (Linux's are wider than macOS's at 390px).
+              flexWrap: "wrap",
               maxWidth: "3xl",
               alignItems: "center",
-              gap: "4",
-              px: "5",
+              columnGap: { base: "2", sm: "4" },
+              rowGap: "2",
+              px: { base: "4", sm: "5" },
               py: "2.5",
             })}
           >
